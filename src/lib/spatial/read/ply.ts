@@ -44,6 +44,7 @@ export function readPly(
           w[1] === 'list' ? { list: w[2], type: w[3], name: w[4] } : { type: w[1], name: w[2] },
         );
   }
+  if (!groups.every((g) => Number.isSafeInteger(g.count) && g.count >= 0)) throw bad();
   const vertices = groups.find((g) => g.name === 'vertex');
   if (!vertices || !['x', 'y', 'z'].every((k) => vertices.properties.some((p) => p.name === k)))
     throw bad();
@@ -57,6 +58,8 @@ export function readPly(
   const at = (g: Group, ...names: string[]) =>
     g.properties.findIndex((p) => names.includes(p.name));
   for (const g of groups) {
+    // Nothing is stored for these, so a huge count would never run into the end of the file.
+    if (!g.properties.length) continue;
     const isVertex = g === vertices;
     const isFace = g === faces;
     const [x, y, z] = [at(g, 'x'), at(g, 'y'), at(g, 'z')];

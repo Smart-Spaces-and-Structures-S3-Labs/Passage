@@ -93,6 +93,18 @@ test('PLY with faces is a mesh, and without them a scan', () => {
   assert.throws(() => readPly(bytes(head(9, 0) + v), 'a.ply', 0.02), /PLY/);
 });
 
+test('PLY counts that make no sense neither hang the reader nor get through', () => {
+  const file = (count, extra = '') =>
+    bytes(
+      `ply\nformat ascii 1.0\n${extra}element vertex ${count}\nproperty float x\nproperty float y\nproperty float z\nend_header\n0 0 0\n1 0 0\n`,
+    );
+  // An element without properties takes no room in the file, however many there are.
+  const scan = readPly(file(2, 'element empty 1000000000000000\n'), 'a.ply', 0.02);
+  assert.equal(scan.positions.length, 6);
+  for (const count of ['-1', '1.5', 'many', '1e400', ''])
+    assert.throws(() => readPly(file(count), 'a.ply', 0.02), /PLY/, count);
+});
+
 test('OBJ groups become elements, and a model kilometres wide is in millimetres', () => {
   const m = readObj(
     bytes('o A\nv 0 0 0\nv 9000 0 0\nv 0 9000 0\nf 1 2 3\ng B\nf -3 -2 -1\n'),
