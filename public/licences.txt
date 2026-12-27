@@ -894,3 +894,17 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+==============================================================================
+Other example buildings in Passage
+==============================================================================
+
+Medical-Dental Clinic (IFC), unchanged
+BSI (2020) "Medical-Dental Test Files," buildingSMART International
+https://github.com/buildingsmart-community/Community-Sample-Test-Files
+Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/
+
+CRAS labs, Porto (laser scan), thinned from 585 million points to 5 million, without colours
+N. Abreu, R. Souza, A. Pinto, A. Matos, M. Pires (2023) "Indoor point cloud dataset for BIM related applications"
+https://doi.org/10.5281/zenodo.7948116
+Creative Commons Attribution 4.0: https://creativecommons.org/licenses/by/4.0/

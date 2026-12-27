@@ -62,5 +62,5 @@ The workers use WebAssembly to read IFC and LAZ files. If your site sets a Conte
 
 ## Licence
 
-© 2026 Smart Spaces and Structures Labs (S3 Labs). All rights reserved for now: no licence has been chosen yet. The
-libraries and the example files keep their own licences: see [licences.txt](public/licences.txt).
+[MIT](LICENSE), © 2026 Smart Spaces and Structures Labs (S3 Labs). The S3 Labs name and logo are not part of the licence.
+The libraries and the example files keep their own licences: see [licences.txt](public/licences.txt).

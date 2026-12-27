@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "description": "Can this piece of equipment ever get in or out of the building?",
   "homepage": "https://s3spatial.com",
   "engines": {

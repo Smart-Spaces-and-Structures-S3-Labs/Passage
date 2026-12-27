@@ -11,3 +11,4 @@ S3 Labs reviews every change before it is merged. A merged change first goes to 
 
 - `src/lib/spatial` is shared with Blind Spots, so a change there has to work for both tools.
 - Don't attach building models or scans unless their licence lets everyone use them.
+- By contributing, you agree that your work is published under the [MIT licence](LICENSE).
