@@ -438,6 +438,19 @@ test('under a ceiling as high as the load, the answer is too close to call from 
   assert.equal(verdict(1.85), 'blocked');
 });
 
+test('a few points far away from a scan are left out, and the answer stays the same', () => {
+  const clean = lowRoom();
+  const far = [900000, 900000, 900, -5000, 3, 1, 2, 7000, 1];
+  const scan = {
+    ...clean,
+    positions: Float32Array.from([...clean.positions, ...far]),
+    bounds: { min: [-5000, 0, 0], max: [900000, 900000, 900] },
+  };
+  const b = prepare(scan);
+  assert.deepEqual(b.extent, prepare(clean).extent);
+  assert.ok(b.warnings.some((w) => w.startsWith('3 points')));
+});
+
 test('a search that is pointed at another place answers like a new one', () => {
   const b = prepare(sampleModel());
   const rules = { clearance: 0.05, trolley: 0.15, accuracy: 0.02, step: 0.03, furniture: false };

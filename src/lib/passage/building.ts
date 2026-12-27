@@ -2,7 +2,7 @@
  * Turns a model or a scan into floors to move across: levels, doors without their leaves, lifts, and what is in the way
  * between the floor and the top of the load.
  */
-import type { Spatial, SpatialElement, SpatialModel, SpatialScan } from '../spatial/types.ts';
+import type { Spatial, SpatialElement, SpatialModel, SpatialScan, Vec3 } from '../spatial/types.ts';
 import { distanceTo, EdgeList, Field, NO_FLOOR, SCANNED, type Frame } from './field.ts';
 import { between, corners, rectangle, type Rect } from './plan.ts';
 
@@ -548,7 +548,53 @@ function heightAt(m: SpatialModel, e: SpatialElement, x: number, y: number): num
 
 /* ---- Scans ---- */
 
-function fromScan(s: SpatialScan): Building {
+/** Points closer than this to the bulk of a scan are never taken for strays, in metres. */
+const STRAY = 10;
+
+/** Without the few points far away from all others, such as reflections, which would make the area to search huge. */
+function withoutStrays(s: SpatialScan): { scan: SpatialScan; left: number } {
+  const p = s.positions;
+  const n = p.length / 3;
+  const min = [...s.bounds.min] as Vec3;
+  const max = [...s.bounds.max] as Vec3;
+  let far = false;
+  const skip = Math.max(1, Math.floor(n / 200000));
+  for (let k = 0; k < 3; k++) {
+    const some = new Float32Array(Math.ceil(n / skip));
+    for (let i = 0; i < some.length; i++) some[i] = p[i * skip * 3 + k];
+    some.sort();
+    const low = some[Math.floor(some.length * 0.001)] - STRAY;
+    const high = some[Math.ceil(some.length * 0.999) - 1] + STRAY;
+    if (min[k] >= low && max[k] <= high) continue;
+    far = true;
+    min[k] = Math.max(min[k], low);
+    max[k] = Math.min(max[k], high);
+  }
+  if (!far) return { scan: s, left: 0 };
+  const keep: number[] = [];
+  const bounds = {
+    min: [Infinity, Infinity, Infinity] as Vec3,
+    max: [-Infinity, -Infinity, -Infinity] as Vec3,
+  };
+  for (let i = 0; i < n; i++) {
+    const at = [p[i * 3], p[i * 3 + 1], p[i * 3 + 2]];
+    if (!at.every((v, k) => v >= min[k] && v <= max[k])) continue;
+    keep.push(i);
+    at.forEach((v, k) => {
+      bounds.min[k] = Math.min(bounds.min[k], v);
+      bounds.max[k] = Math.max(bounds.max[k], v);
+    });
+  }
+  const positions = new Float32Array(keep.length * 3);
+  keep.forEach((i, j) => positions.set(p.subarray(i * 3, i * 3 + 3), j * 3));
+  return {
+    scan: { ...s, positions, bounds, colors: null, classes: null },
+    left: n - keep.length,
+  };
+}
+
+function fromScan(whole: SpatialScan): Building {
+  const { scan: s, left } = withoutStrays(whole);
   const n = s.positions.length / 3;
   const p = s.positions;
   const cell = 0.1;
@@ -628,6 +674,11 @@ function fromScan(s: SpatialScan): Building {
     extent: { x0: min[0], y0: min[1], x1: max[0], y1: max[1] },
     warnings: [
       'A scan shows only what the scanner saw. Places without a scanned floor count as closed.',
+      ...(left
+        ? [
+            `${left.toLocaleString('en-GB')} points lie more than ${STRAY} m outside the rest of the scan and were left out.`,
+          ]
+        : []),
     ],
   };
 }
