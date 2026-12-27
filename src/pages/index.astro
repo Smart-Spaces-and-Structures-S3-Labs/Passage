@@ -1,0 +1,71 @@
+---
+import '@/styles/global.css';
+import PassageTool from '@/components/PassageTool.astro';
+import { faqs, limits, presets, steps } from '@/data/passage';
+---
+
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>Passage</title>
+    <meta
+      name="description"
+      content="See whether a piece of equipment can be moved in or out of a building, and where it gets tight."
+    />
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <main>
+      <header class="prose page-header">
+        <h1>Passage</h1>
+        <p>
+          Can this piece of equipment ever get in or out of the building? Open a model or a scan,
+          choose what moves, and find out.
+        </p>
+      </header>
+      <PassageTool />
+      <section class="prose no-print">
+        <h2>How it works</h2>
+        {steps.map((s) => (
+          <p>
+            <strong>{s.title}.</strong> {s.text}
+          </p>
+        ))}
+      </section>
+      <section class="prose no-print">
+        <h2>What it doesn’t tell you</h2>
+        <dl>
+          {limits.map((l) => (
+            <>
+              <dt>{l.title}</dt>
+              <dd>{l.text}</dd>
+            </>
+          ))}
+        </dl>
+      </section>
+      <section class="prose no-print">
+        <h2>Questions</h2>
+        <dl>
+          {faqs.map((f) => (
+            <>
+              <dt>{f.q}</dt>
+              <dd>{f.a}</dd>
+            </>
+          ))}
+        </dl>
+        <p class="caption">
+          Typical sizes come from the makers’ documents:{' '}
+          {presets.map((p, i) => (
+            <>
+              {i > 0 && ', '}
+              <a href={p.source}>{p.from}</a>
+            </>
+          ))}
+          . Licences of the libraries and examples: <a href="/licences.txt">licences.txt</a>.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

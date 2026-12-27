@@ -1,0 +1,760 @@
+---
+/** Passage: the controls on the left, the plan and the answer on the right. Logic: src/lib/passage/app.ts. */
+import { examples, presets } from '@/data/passage';
+import { ACCEPT } from '@/lib/spatial/types';
+---
+
+<section class="tool" aria-labelledby="tool-title" id="tool">
+  <div class="container">
+    <h2 id="tool-title" class="visually-hidden">
+      Try it
+    </h2>
+    <noscript>
+      <p class="tool__noscript">
+        Passage does all its work in your browser, so it needs JavaScript. Please turn it on for
+        this page.
+      </p>
+    </noscript>
+    <div class="tool__grid" data-tool>
+      <form class="controls no-print" data-form>
+        <fieldset>
+          <legend class="label">1. The building</legend>
+          <p class="controls__file" data-file>
+            Sample clinic, made up for this page
+          </p>
+          <div class="controls__row">
+            <label class="btn controls__open">
+              Open a file
+              <input type="file" accept={ACCEPT} data-open />
+            </label>
+          </div>
+          <p class="caption">
+            IFC, LAS, LAZ, PLY, OBJ, STL or GLB. You can also drop a file on the drawing. It stays
+            on your computer.
+          </p>
+          <div class="controls__example">
+            <label class="field">
+              <span>Or try an example</span>
+              <select data-example>
+                <option value="sample">Sample clinic, made up</option>
+                <optgroup label="Real buildings">
+                  {examples.map((e) => (
+                    <option value={e.id}>
+                      {e.name} ({e.size})
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </label>
+            <button type="button" class="btn" data-example-open>
+              Open
+            </button>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend class="label">2. What moves</legend>
+          <label class="field">
+            <span>Equipment</span>
+            <select data-equipment>
+              <optgroup label="In the model" data-in-model></optgroup>
+              <optgroup label="Typical sizes">
+                {presets.map((p) => (
+                  <option value={`preset:${p.id}`}>{p.name}</option>
+                ))}
+              </optgroup>
+              <option value="own">Your own size</option>
+            </select>
+          </label>
+          <div class="controls__sizes">
+            {[
+              ['length', 'Length'],
+              ['width', 'Width'],
+              ['height', 'Height'],
+            ].map(([id, label]) => (
+              <label class="field">
+                <span>{label}, mm</span>
+                <input
+                  type="number"
+                  inputmode="numeric"
+                  min="50"
+                  max="30000"
+                  step="1"
+                  required
+                  data-size={id}
+                />
+              </label>
+            ))}
+          </div>
+          <p class="caption" data-size-note hidden></p>
+          <label class="field">
+            <span>From</span>
+            <select data-from></select>
+          </label>
+          <label class="field">
+            <span>To</span>
+            <select data-to></select>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend class="label">3. How it moves</legend>
+          <div class="controls__pair">
+            <label class="field">
+              <span>Working clearance, mm</span>
+              <input
+                type="number"
+                inputmode="numeric"
+                min="0"
+                max="1000"
+                step="1"
+                value="50"
+                required
+                data-rule="clearance"
+              />
+            </label>
+            <label class="field">
+              <span>Trolley height, mm</span>
+              <input
+                type="number"
+                inputmode="numeric"
+                min="0"
+                max="1500"
+                step="1"
+                value="150"
+                required
+                data-rule="trolley"
+              />
+            </label>
+          </div>
+          <details class="more">
+            <summary>Accuracy and steps</summary>
+            <div class="controls__pair">
+              <label class="field">
+                <span>The model may be off by, mm</span>
+                <input
+                  type="number"
+                  inputmode="numeric"
+                  min="0"
+                  max="200"
+                  step="1"
+                  value="20"
+                  required
+                  data-rule="accuracy"
+                />
+              </label>
+              <label class="field">
+                <span>Steps it can roll over, mm</span>
+                <input
+                  type="number"
+                  inputmode="numeric"
+                  min="1"
+                  max="200"
+                  step="1"
+                  value="30"
+                  required
+                  data-rule="step"
+                />
+              </label>
+            </div>
+            <label class="check">
+              <input type="checkbox" data-rule="furniture" />
+              <span>Furniture stays where it is</span>
+            </label>
+          </details>
+          <details class="more" data-levels-box>
+            <summary>Levels and lifts</summary>
+            <fieldset class="more__set">
+              <legend>Doors lead outside at ground level on</legend>
+              <div data-ground></div>
+            </fieldset>
+            <div data-lifts></div>
+          </details>
+        </fieldset>
+
+        <div class="controls__go">
+          <button type="submit" class="btn btn--primary" data-go>
+            Find the way out
+          </button>
+          <button type="button" class="btn" data-stop hidden>
+            Stop
+          </button>
+        </div>
+      </form>
+
+      <div class="stage">
+        <div class="answer" data-answer data-verdict="none" aria-live="polite" aria-atomic="true">
+          <p class="answer__title" data-verdict-title>
+            Opening the sample building…
+          </p>
+          <p class="answer__text" data-verdict-text></p>
+        </div>
+
+        <div class="sheet">
+          <div class="sheet__bar no-print">
+            <label class="field field--inline">
+              <span>Level</span>
+              <select data-level></select>
+            </label>
+            <div class="sheet__zoom" role="group" aria-label="Move the plan">
+              <button type="button" class="btn btn--icon" data-zoom="in" aria-label="Zoom in">
+                +
+              </button>
+              <button type="button" class="btn btn--icon" data-zoom="out" aria-label="Zoom out">
+                −
+              </button>
+              <button type="button" class="btn" data-zoom="fit">
+                Fit
+              </button>
+            </div>
+          </div>
+          <div class="sheet__plan" data-plan>
+            <canvas data-canvas></canvas>
+            <p class="sheet__drop" data-drop hidden>
+              Drop the file to open it
+            </p>
+          </div>
+          <label class="sheet__scrub no-print" data-scrub-box hidden>
+            <span>Along the way</span>
+            <input type="range" min="0" max="1000" value="0" data-scrub />
+          </label>
+          <div class="sheet__pick no-print" data-pick hidden>
+            <span data-pick-text></span>
+            <button type="button" class="btn" data-pick-from>
+              Start here
+            </button>
+            <button type="button" class="btn" data-pick-to>
+              End here
+            </button>
+            <button type="button" class="btn" data-pick-move hidden>
+              Move this
+            </button>
+          </div>
+        </div>
+
+        <div class="room3d no-print">
+          <button type="button" class="btn" data-3d aria-expanded="false" aria-controls="view3d">
+            Show it in 3D
+          </button>
+          <div class="room3d__view" id="view3d" data-view hidden></div>
+        </div>
+
+        <div class="detail" data-detail hidden>
+          <section aria-labelledby="tight-title" data-tight-box>
+            <h3 id="tight-title">Where it gets tight</h3>
+            <ol class="tight" role="list" data-tight></ol>
+          </section>
+          <section aria-labelledby="open-title" data-open-box hidden>
+            <h3 id="open-title">The least to open</h3>
+            <div data-openings></div>
+          </section>
+          <section aria-labelledby="note-title">
+            <h3 id="note-title">Taken for granted</h3>
+            <ul class="notes" data-notes></ul>
+          </section>
+          <div class="detail__actions no-print">
+            <button type="button" class="btn" data-print>
+              Print or save as PDF
+            </button>
+            <button type="button" class="btn" data-csv>
+              Table (CSV)
+            </button>
+            <button type="button" class="btn" data-bcf>
+              BIM issues (BCF)
+            </button>
+          </div>
+        </div>
+
+        <div class="reach">
+          <button
+            type="button"
+            class="btn no-print"
+            data-reach
+            aria-expanded="false"
+            aria-controls="reach"
+          >
+            Show what each room can receive
+          </button>
+          <div id="reach" data-reach-box hidden>
+            <p data-reach-text></p>
+            <div class="reach__scroll">
+              <table class="reach__table">
+                <caption class="visually-hidden">Widest load per room</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Room</th>
+                    <th scope="col">Level</th>
+                    <th scope="col">Widest load</th>
+                  </tr>
+                </thead>
+                <tbody data-reach-rows></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <ul class="notes notes--file" data-warnings hidden></ul>
+        {examples.map((e) => (
+          <p class="caption" data-credit={e.id} hidden>
+            {e.about} {e.credit}. <a href={e.source}>Source</a>, licence:{' '}
+            <a href={e.licenceUrl}>{e.licence}</a>. {e.changes}
+          </p>
+        ))}
+        <div class="no-print">
+          <button type="button" class="btn" data-sample-ifc>
+            Save the sample clinic as IFC
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="report" data-report aria-hidden="true"></div>
+  </div>
+</section>
+
+<script>
+  import { start } from '@/lib/passage/app';
+  const root = document.querySelector<HTMLElement>('[data-tool]');
+  if (root) start(root);
+</script>
+
+<style>
+  .tool {
+    padding-block: 0 var(--space-6);
+  }
+  .tool__noscript {
+    padding-block: var(--space-4);
+    border-block: var(--hairline);
+  }
+  .tool__grid {
+    display: grid;
+    gap: var(--space-5) var(--grid-gutter);
+    border-top: var(--hairline-strong);
+    padding-top: var(--space-4);
+  }
+  :global(.no-js) .tool__grid {
+    display: none;
+  }
+  .tool__grid :global(.btn[hidden]) {
+    display: none;
+  }
+  .controls {
+    display: grid;
+    gap: var(--space-4);
+    align-content: start;
+    min-width: 0;
+  }
+  fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+    display: grid;
+    gap: var(--space-3);
+  }
+  legend {
+    padding: 0;
+    margin-bottom: var(--space-3);
+  }
+  .controls__file {
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+  .controls__example {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: var(--space-2);
+  }
+  .controls__row,
+  .controls__go,
+  .detail__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .controls__open {
+    position: relative;
+    cursor: pointer;
+  }
+  .controls__open input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    font-size: 0;
+    cursor: pointer;
+  }
+  .controls__open:focus-within {
+    outline: 2px solid var(--c-signal);
+    outline-offset: 2px;
+  }
+  .controls__sizes,
+  .tool__grid :global(.more__sizes) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+    gap: var(--space-2);
+  }
+  .controls__pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    gap: var(--space-2);
+    align-items: end;
+  }
+  .tool__grid :global(.field) {
+    display: grid;
+    gap: var(--space-1);
+    font-size: var(--step--1);
+    color: var(--c-fg-2);
+    min-width: 0;
+  }
+  .tool__grid :global(.field--inline) {
+    grid-auto-flow: column;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .tool__grid :global(select),
+  .tool__grid :global(input[type='number']) {
+    width: 100%;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 0.4em 0.6em;
+    border: 1px solid var(--c-rule-strong);
+    border-radius: var(--radius-1);
+    background: var(--c-surface);
+    color: var(--c-fg);
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .tool__grid :global(input:user-invalid) {
+    border-color: var(--c-signal);
+  }
+  .tool__grid :global(.check) {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 2.75rem;
+    font-size: var(--step--1);
+  }
+  .tool__grid :global(input[type='checkbox']) {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    accent-color: var(--c-signal);
+  }
+  .more {
+    border-top: var(--hairline);
+  }
+  .more summary {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+    font-size: var(--step--1);
+    font-weight: 550;
+    cursor: pointer;
+  }
+  .more summary::before {
+    content: '+';
+    font-family: var(--font-mono);
+    color: var(--c-signal);
+    width: 1.25em;
+  }
+  .more[open] summary::before {
+    content: '−';
+  }
+  .tool__grid :global(.more__set) {
+    display: grid;
+    gap: var(--space-2);
+    justify-items: start;
+    min-width: 0;
+    margin: 0 0 var(--space-4);
+    padding: 0;
+    border: 0;
+  }
+  .tool__grid :global(.more__set legend) {
+    padding: 0;
+    margin-bottom: var(--space-2);
+    font-size: var(--step--1);
+    font-weight: 550;
+  }
+  .tool__grid :global(.more__sizes) {
+    width: 100%;
+    align-items: end;
+  }
+  .more[open] {
+    padding-bottom: var(--space-3);
+  }
+
+  .stage {
+    display: grid;
+    gap: var(--space-4);
+    align-content: start;
+    min-width: 0;
+  }
+  .answer {
+    min-height: 6.5em;
+  }
+  .answer__title {
+    font-size: var(--step-3);
+    font-weight: 600;
+    line-height: var(--lh-snug);
+    letter-spacing: -0.01em;
+  }
+  .answer[data-verdict='blocked'] .answer__title {
+    color: var(--c-signal);
+  }
+  .answer[data-verdict='fits'] .answer__title {
+    color: var(--c-patina);
+  }
+  .answer__text {
+    margin-top: var(--space-2);
+    max-width: var(--measure);
+    color: var(--c-fg-2);
+  }
+  .sheet {
+    border: var(--hairline);
+    background: var(--c-surface);
+    min-width: 0;
+  }
+  .sheet__bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border-bottom: var(--hairline);
+  }
+  .sheet__zoom {
+    display: flex;
+    gap: var(--space-1);
+  }
+  .btn--icon {
+    min-width: 2.75rem;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 1rem;
+  }
+  .sheet__plan {
+    position: relative;
+    height: clamp(16rem, 75vw, min(36rem, 72vh));
+    overflow: hidden;
+  }
+  .sheet__plan:focus-visible {
+    outline: 2px solid var(--c-signal);
+    outline-offset: -2px;
+  }
+  .sheet__plan canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: pan-x pan-y;
+    cursor: crosshair;
+  }
+  .sheet__drop {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    background: var(--c-surface);
+    border: 2px dashed var(--c-signal);
+    font-weight: 550;
+  }
+  .sheet__drop[hidden] {
+    display: none;
+  }
+  .sheet__scrub {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: var(--space-3);
+    padding: 0 var(--space-3);
+    border-top: var(--hairline);
+    font-size: var(--step--1);
+    color: var(--c-fg-2);
+  }
+  .sheet__scrub[hidden],
+  .sheet__pick[hidden] {
+    display: none;
+  }
+  .sheet__scrub input {
+    width: 100%;
+    min-width: 0;
+    min-height: 2.75rem;
+    accent-color: var(--c-signal);
+  }
+  .sheet__pick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-top: var(--hairline);
+    font-size: var(--step--1);
+  }
+  .sheet__pick span {
+    flex: 1 1 10rem;
+    overflow-wrap: anywhere;
+  }
+  .room3d {
+    display: grid;
+    gap: var(--space-3);
+    justify-items: start;
+  }
+  .room3d__view {
+    width: 100%;
+    height: clamp(18rem, 62vh, 36rem);
+    border: var(--hairline);
+    overflow: hidden;
+  }
+  .room3d__view[hidden] {
+    display: none;
+  }
+  .room3d__view :global(canvas) {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .detail {
+    display: grid;
+    gap: var(--space-4);
+  }
+  .detail[hidden] {
+    display: none;
+  }
+  .detail h3 {
+    font-size: var(--step-1);
+    margin-bottom: var(--space-2);
+  }
+  .tight,
+  .stage :global(.openings) {
+    border-top: var(--hairline);
+    margin: 0;
+    padding: 0;
+  }
+  .tight :global(li),
+  .stage :global(.openings li) {
+    border-bottom: var(--hairline);
+  }
+  .tight :global(button) {
+    display: grid;
+    grid-template-columns: 2rem 1fr;
+    align-items: baseline;
+    width: 100%;
+    min-height: 2.75rem;
+    padding: var(--space-2) 0;
+    border: 0;
+    background: none;
+    text-align: left;
+  }
+  .tight :global(button:hover) {
+    background: var(--c-surface-2);
+  }
+  .tight :global(.tight__n) {
+    font-family: var(--font-mono);
+    font-size: var(--step--1);
+    color: var(--c-fg-3);
+  }
+  .tight :global(.tight__gap) {
+    display: block;
+    font-size: var(--step--1);
+    color: var(--c-fg-2);
+  }
+  .tight :global([data-bad] .tight__gap) {
+    color: var(--c-signal);
+  }
+  .stage :global(.openings li) {
+    padding-block: var(--space-2);
+  }
+  .stage :global(.openings small) {
+    display: block;
+    font-size: var(--step--1);
+    color: var(--c-fg-2);
+  }
+  .notes {
+    padding-left: 1.1em;
+    font-size: var(--step--1);
+    color: var(--c-fg-2);
+    max-width: var(--measure);
+  }
+  .notes[hidden] {
+    display: none;
+  }
+  .reach {
+    display: grid;
+    gap: var(--space-3);
+    justify-items: start;
+  }
+  .reach > div {
+    width: 100%;
+  }
+  .reach p {
+    max-width: var(--measure);
+    font-size: var(--step--1);
+    color: var(--c-fg-2);
+  }
+  .reach__scroll {
+    margin-top: var(--space-3);
+    overflow-x: auto;
+  }
+  .reach__table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--step--1);
+  }
+  .reach__table :global(:is(th, td)) {
+    padding: var(--space-2) var(--space-3) var(--space-2) 0;
+    border-bottom: var(--hairline);
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+  }
+  .report {
+    display: none;
+  }
+
+  @media (min-width: 1024px) {
+    .tool__grid {
+      grid-template-columns: minmax(17rem, 3fr) minmax(0, 9fr);
+    }
+  }
+
+  @media print {
+    :global(body) {
+      background: #ffffff;
+    }
+    .tool__grid {
+      display: none;
+    }
+    :global(.page-header) {
+      display: none;
+    }
+    .report {
+      display: block;
+      font-size: 9.5pt;
+      line-height: 1.35;
+      color: #15171a;
+    }
+    .report :global(h1) {
+      font-size: 17pt;
+      margin: 0 0 2mm;
+    }
+    .report :global(h2) {
+      font-size: 11pt;
+      margin: 3.5mm 0 1mm;
+    }
+    .report :global(img) {
+      display: block;
+      width: 100%;
+      max-height: 105mm;
+      object-fit: contain;
+      margin-block: 3mm;
+      border: 1px solid #cfcfc9;
+    }
+    .report :global(:is(ul, ol)) {
+      margin: 0;
+      padding-left: 5mm;
+    }
+    .report :global(p) {
+      margin: 0 0 1mm;
+    }
+    .report :global(.report__meta) {
+      color: #4f5459;
+    }
+  }
+</style>
