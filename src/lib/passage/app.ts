@@ -69,8 +69,9 @@ export function start(root: HTMLElement) {
   let reading: AbortController | null = null;
   /** Counts what was opened, so that only the last one says how it went. */
   let turn = 0;
-  /** The visitor's file, to read it once more in another unit. */
+  /** The visitor's file that the unit boxes are about, and the one behind the building that is open. */
   let file: File | null = null;
+  let source: File | null = null;
   const unitBox = $<HTMLSelectElement>('unit');
   const upBox = $<HTMLSelectElement>('up');
   const sections = new Map<number, Section>();
@@ -93,7 +94,18 @@ export function start(root: HTMLElement) {
 
   /* ---- Opening a building ---- */
 
-  async function open(load: () => Promise<Spatial>, name: string) {
+  /** Files of these kinds don't say their unit, so the visitor can set it. */
+  const unitless = (f: File | null) => (f && /\.(obj|stl|ply)$/i.test(f.name) ? f : null);
+  const askUnit = (about: File | null) => {
+    file = about;
+    $('unit-box').hidden = !file;
+    if (file && file === source && spatial?.read) {
+      unitBox.value = spatial.read.unit;
+      upBox.value = spatial.read.up;
+    }
+  };
+
+  async function open(load: () => Promise<Spatial>, name: string, from: File | null = null) {
     const mine = ++turn;
     client.stop();
     reading?.abort();
@@ -131,11 +143,8 @@ export function start(root: HTMLElement) {
       $('warnings').replaceChildren(...notes.map((n) => make('li', n)));
       $('warnings').hidden = !notes.length;
       credit('');
-      if (next.read) {
-        unitBox.value = next.read.unit;
-        upBox.value = next.read.up;
-      }
-      $('unit-box').hidden = !next.read;
+      source = unitless(from);
+      askUnit(source);
       plan.set({
         extent: about.extent,
         elements: elements(),
@@ -151,9 +160,12 @@ export function start(root: HTMLElement) {
       working(false);
       const still = summary ? ` ${$('file').textContent!.trim()} is still open.` : '';
       if (e instanceof Stopped || (e instanceof DOMException && e.name === 'AbortError')) {
+        askUnit(source);
         say({ title: 'Stopped', text: still.trim() || 'Open a file or an example to begin.' });
         return false;
       }
+      // Another unit may help this file, so the boxes are about it now. If not, they go back to the open one.
+      askUnit(unitless(from) ?? source);
       const large = e instanceof Error && e.message === TOO_LARGE;
       say({
         title: 'This file couldn’t be opened',
@@ -181,13 +193,11 @@ export function start(root: HTMLElement) {
     });
 
   const openFile = (next: File, said?: { unit: Unit; up: Up }) => {
-    // Files of these kinds don't say their unit, so it can be set even when the first try fails.
-    file = /\.(obj|stl|ply)$/i.test(next.name) ? next : null;
-    $('unit-box').hidden = !file;
-    void open(() => {
+    const load = () => {
       reading = new AbortController();
       return read(next, reading.signal, said);
-    }, next.name).then((ok) => {
+    };
+    void open(load, next.name, next).then((ok) => {
       if (ok)
         say({
           title: 'The building is open',
@@ -1129,7 +1139,6 @@ export function start(root: HTMLElement) {
   unitBox.addEventListener('change', again);
   upBox.addEventListener('change', again);
   $('example-open').addEventListener('click', () => {
-    file = null;
     const e = examples.find((q) => q.id === $<HTMLSelectElement>('example').value);
     void (e ? openExample(e) : openSample());
   });
