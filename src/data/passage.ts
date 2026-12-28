@@ -159,8 +159,8 @@ export const limits: readonly { title: string; text: string }[] = [
     text: 'It rolls the load over the floor. Lifting through a roof or a facade is a separate study.',
   },
   {
-    title: 'Stairs and ramps',
-    text: 'Stairs and sloping floors count as closed, because carrying a load over them needs people and a plan.',
+    title: 'Stairs, steps and ramps',
+    text: 'Stairs, sloping floors and drops higher than the trolley rolls over count as closed, because moving a load over them needs people and a plan.',
   },
   {
     title: 'Building codes',
