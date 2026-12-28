@@ -4,7 +4,7 @@ Libraries used by the browser tools on this site
 The tools read files and draw in 3D with the open-source libraries below. Each is
 used unchanged. The full licence texts follow the list.
 
-three.js 0.187.0            MIT           https://github.com/mrdoob/three.js
+three.js 0.188.0            MIT           https://github.com/mrdoob/three.js
 laz-perf 0.0.7              Apache-2.0    https://github.com/hobuinc/laz-perf
 web-ifc 0.0.81              MPL-2.0       https://github.com/ThatOpen/engine_web-ifc
 
