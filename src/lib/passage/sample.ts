@@ -560,8 +560,8 @@ const FACES = [
 
 export const SAMPLE_NAME = 'Sample clinic';
 
-export function sampleModel(): SpatialModel {
-  const d = design();
+/** The clinic as a model, or any other design made of boxes. */
+export function sampleModel(d: Design = design()): SpatialModel {
   const b = new ModelBuilder();
   const elements = d.parts.map((p, i) => {
     const firstTriangle = b.triangles;

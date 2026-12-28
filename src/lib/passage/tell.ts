@@ -1,6 +1,6 @@
 /** Puts a result into words. No numbers are made up here: every one comes from the result. */
 import type { Building } from './building.ts';
-import { NO_FLOOR, SCANNED } from './field.ts';
+import { NO_FLOOR, SCANNED, STEP } from './field.ts';
 import type { Opening } from './opening.ts';
 import type { Result, Tight } from './solve.ts';
 
@@ -46,6 +46,7 @@ export const kindOf = (ifcClass: string): string => {
 /** What stands in the way, by name. */
 export function ownerName(b: Building, owner: number): string {
   if (owner === NO_FLOOR) return 'edge of the floor';
+  if (owner === STEP) return 'step in the floor';
   if (owner === SCANNED) return 'scanned surface';
   if (owner < 0 || b.source.kind !== 'model') return 'unnamed surface';
   const e = b.source.elements[owner];
@@ -126,6 +127,11 @@ export function verdictText(b: Building, r: Result): Words {
       text: `The gap at the tightest place is within ${mm(accuracy)}, which is how far the ${b.source.kind} may be off. ${at ? `Measure it on site. ${at}.` : 'Measure the tightest places on site.'}${lower}`,
     };
   }
+  if (r.uneven)
+    return {
+      title: 'It doesn’t fit',
+      text: `The way is wide and high enough, but the floor drops along it by more than the ${mm(r.rules.step)} that the trolley rolls over. Look for steps, stairs or a lower floor${b.levels.some((l) => l.ground) ? ', also just outside the doors' : ''}. A ramp or a lifting table needs a plan of its own.`,
+    };
   const narrow = Math.min(r.item.length, r.item.width);
   if (r.failed === 'no-way' && r.widest !== null && r.widest < narrow)
     return {

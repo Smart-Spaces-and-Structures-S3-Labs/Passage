@@ -10,6 +10,7 @@
 /** Owners below zero are not elements of the model. */
 export const NO_FLOOR = -1;
 export const SCANNED = -2;
+export const STEP = -3;
 
 /** Grows as edges are added, then becomes a Field. */
 export class EdgeList {

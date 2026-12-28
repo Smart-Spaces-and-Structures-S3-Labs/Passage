@@ -398,6 +398,112 @@ test('a level without rooms, such as the footings, is not taken for the ground',
   assert.deepEqual(names(prepare(model)), before);
 });
 
+/**
+ * Two rooms of 4 by 5 metres behind one another, with a door of 2 metres to the outside. A box is given as its two
+ * corners. The floor of the first room and the ground outside can lie lower, and the door can have any parts.
+ */
+const house = ({ front = 0, outside = null, door = [], stairs = [] }) => {
+  const parts = [];
+  const add = (ifcClass, name, ...boxes) =>
+    parts.push({
+      guid: name,
+      ifcClass,
+      name,
+      predefinedType: '',
+      storey: 0,
+      boxes,
+      facts: {},
+      color: [200, 200, 200, 255],
+    });
+  add('IfcSlab', 'floor behind', [0, 5, -0.3, 4, 10, 0]);
+  add('IfcSlab', 'floor in front', [0, 0, -0.3, 4, 5, front]);
+  if (outside !== null) add('IfcSlab', 'paving', [-15, -20, outside - 0.2, 19, -0.2, outside]);
+  add('IfcWall', 'left', [-0.2, -0.2, 0, 0, 10.2, 3]);
+  add('IfcWall', 'right', [4, -0.2, 0, 4.2, 10.2, 3]);
+  add('IfcWall', 'back', [0, 10, 0, 4, 10.2, 3]);
+  add('IfcWall', 'front', [0, -0.2, 0, 1, 0, 3], [3, -0.2, 0, 4, 0, 3], [1, -0.2, 2.4, 3, 0, 3]);
+  if (door.length) add('IfcDoor', 'door', ...door);
+  if (stairs.length) add('IfcStair', 'stairs', ...stairs);
+  const m = sampleModel({ storeys: [{ guid: 's', name: 'Ground', z: 0 }], rooms: [], parts });
+  return (width, rules = {}) =>
+    new Solver(prepare(m)).solve({
+      item: { name: 'load', length: Math.max(1, width), width, height: 1.5 },
+      rules: {
+        clearance: 0.02,
+        trolley: 0.15,
+        accuracy: 0.02,
+        step: 0.03,
+        furniture: false,
+        ...rules,
+      },
+      from: { level: 0, x: 2, y: 7.5 },
+      to: 'outside',
+    });
+};
+
+test('a floor that lies lower than the trolley can roll over stops the load', () => {
+  for (const front of [0, -0.02]) assert.equal(house({ front })(0.7).verdict, 'fits', `${front}`);
+  for (const front of [-0.05, -0.1, -0.15, -0.19, -0.25]) {
+    const move = house({ front });
+    const r = move(0.7);
+    assert.equal(r.verdict, 'blocked', `${front}`);
+    assert.ok(r.uneven);
+    assert.match(verdictText(prepare(sampleModel()), r).text, /floor drops/);
+    // A floor over 200 mm lower is another floor, whatever the trolley can do.
+    const able = move(0.7, { step: 0.2 }).verdict;
+    assert.equal(able, front > -0.2 ? 'fits' : 'blocked', `${front}`);
+  }
+});
+
+test('stairs or a drop outside the only door stop the load', () => {
+  assert.equal(house({ outside: 0 })(0.7).verdict, 'fits');
+  assert.equal(house({ outside: -0.02 })(0.7).verdict, 'fits');
+  for (const outside of [-0.15, -0.9]) assert.equal(house({ outside })(0.7).verdict, 'blocked');
+  const stairs = [0, 1, 2, 3].map((i) => [
+    0.8,
+    -0.5 - i * 0.3,
+    -0.9,
+    3.2,
+    -0.2 - i * 0.3,
+    -0.18 * (i + 1),
+  ]);
+  for (const outside of [-0.9, null]) {
+    const r = house({ outside, stairs })(0.7);
+    assert.equal(r.verdict, 'blocked');
+    assert.ok(r.uneven);
+  }
+});
+
+test('a post and a fixed panel beside the leaf of a door stay where they are', () => {
+  const [y0, y1] = [-0.15, -0.05];
+  const frame = [
+    [1, y0, 0, 1.05, y1, 2.4],
+    [2.95, y0, 0, 3, y1, 2.4],
+    [1.05, y0, 2.35, 2.95, y1, 2.4],
+  ];
+  const post = [1.6, y0, 0, 1.65, y1, 2.35];
+  const pane = [1.05, -0.11, 0, 1.6, -0.09, 2.35];
+  const leaf = [1.65, -0.12, 0, 2.95, -0.08, 2.35];
+  const halves = [
+    [1.05, -0.12, 0, 1.998, -0.08, 2.35],
+    [2.002, -0.12, 0, 2.95, -0.08, 2.35],
+  ];
+  const side = house({ door: [...frame, post, pane, leaf] });
+  assert.equal(side(1.1).verdict, 'fits');
+  assert.equal(side(1.5).verdict, 'blocked');
+  // The leaf is the one with the handle, also when both are as thick.
+  const thick = [1.05, -0.12, 0, 1.6, -0.08, 2.35];
+  const handle = [1.75, -0.17, 1, 1.85, -0.13, 1.05];
+  assert.equal(house({ door: [...frame, post, thick, leaf, handle] })(1.1).verdict, 'fits');
+  // Both leaves of a double door open, with and without strips of their own where they meet.
+  assert.equal(house({ door: [...frame, ...halves] })(1.5).verdict, 'fits');
+  const strips = [
+    [1.94, y0, 0, 1.998, y1, 2.35],
+    [2.002, y0, 0, 2.06, y1, 2.35],
+  ];
+  assert.equal(house({ door: [...frame, ...halves, ...strips] })(1.5).verdict, 'fits');
+});
+
 /** A scanned room of 5 by 8 metres with a ceiling at 2 m. */
 const lowRoom = () => {
   const list = [];

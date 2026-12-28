@@ -10,7 +10,7 @@ import {
   type Load,
   type Shaft,
 } from './building.ts';
-import type { Field } from './field.ts';
+import { NO_FLOOR, STEP, type Field } from './field.ts';
 import { inside, inTriangle, type Rect } from './plan.ts';
 import { PLENTY, Search, turn, type Goal, type Pose, type Size } from './search.ts';
 
@@ -103,6 +103,8 @@ export interface Result {
   widest: number | null;
   /** How much less high the load would have to be to fit, when less height alone would do; otherwise null. */
   lower: number | null;
+  /** Whether only steps and drops in the floor stop it. */
+  uneven: boolean;
   /** Elements assumed to be disconnected or lifted off first. */
   freed: number[];
   notes: string[];
@@ -121,6 +123,8 @@ export interface Ask {
   plain?: boolean;
   /** Only find out whether it fits, not by how much. */
   quick?: boolean;
+  /** Pass over steps and drops in the floor. */
+  flat?: boolean;
   /** Try only the roomiest way to stand in each lift. */
   once?: boolean;
 }
@@ -172,6 +176,7 @@ export class Solver {
       removed: new Set(removed),
       cuts: ask.cuts ?? [],
       around: 2 * Math.hypot(a, b) + 1.5,
+      flat: ask.flat,
     };
   }
 
@@ -183,6 +188,7 @@ export class Solver {
       load.step,
       load.furniture,
       load.around,
+      load.flat,
       ...load.removed,
       'cuts',
       ...cuts,
@@ -441,6 +447,7 @@ export class Solver {
       failed: null,
       lower: null,
       widest: null,
+      uneven: false,
       freed: freed.filter((i) => !('element' in ask.from) || i !== ask.from.element),
       notes,
     };
@@ -517,7 +524,12 @@ export class Solver {
     result.tight = this.tight(ask, best.legs, removed);
     result.length = best.legs.reduce((sum, l) => sum + travelled(l.route), 0);
     result.overhead = this.overhead(ask, best.legs, removed);
-    if (best.verdict !== 'fits' && !ask.quick && !ask.plain)
+    const steps = [...this.fields.values()].some((f) => f.owner.includes(STEP));
+    if (steps && best.verdict === 'blocked' && !ask.quick && !ask.plain) {
+      const flat = { ...ask, flat: true, quick: true, once: true };
+      result.uneven = this.ways(flat, place.level, start, end, removed)?.verdict === 'fits';
+    }
+    if (best.verdict !== 'fits' && !result.uneven && !ask.quick && !ask.plain)
       result.lower = this.lower(ask, place.level, start, end, removed);
     return result;
   }
@@ -654,7 +666,8 @@ export class Solver {
           const room = f.low[e] - base;
           if (
             m < 0 &&
-            f.owner[e] !== -1 &&
+            f.owner[e] !== NO_FLOOR &&
+            f.owner[e] !== STEP &&
             room > -2 * ask.rules.accuracy &&
             (!best || room < best.room)
           )

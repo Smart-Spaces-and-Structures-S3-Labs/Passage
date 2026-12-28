@@ -3,7 +3,7 @@
  * between the floor and the top of the load.
  */
 import type { Spatial, SpatialElement, SpatialModel, SpatialScan, Vec3 } from '../spatial/types.ts';
-import { distanceTo, EdgeList, Field, NO_FLOOR, SCANNED, type Frame } from './field.ts';
+import { distanceTo, EdgeList, Field, NO_FLOOR, SCANNED, STEP, type Frame } from './field.ts';
 import { between, corners, rectangle, type Rect } from './plan.ts';
 
 export interface Level {
@@ -299,8 +299,10 @@ function openDoors(b: Building, m: SpatialModel) {
     const across = (x: number, y: number) => c * (y - rect.y) - s * (x - rect.x);
     const height = zMax - zMin;
     const mid = zMin + Math.min(1, height * 0.5);
+    const fixed = fixedParts(m, parts, { along, across, low: zMin, high: zMax, half: rect.a });
     let leaves = 0;
     for (const part of parts) {
+      if (fixed.has(part)) continue;
       let u0 = Infinity;
       let u1 = -Infinity;
       let low = Infinity;
@@ -332,7 +334,7 @@ function openDoors(b: Building, m: SpatialModel) {
         for (const t of part) b.skip[t] = 1;
       }
     }
-    if (leaves === parts.length && parts.length === 1) {
+    if (leaves === 1 && parts.length === 1) {
       merged++;
       // One solid: assume a 50 mm frame at each side and overhead.
       const f = Math.min(0.05, rect.a / 4);
@@ -357,6 +359,141 @@ function openDoors(b: Building, m: SpatialModel) {
     b.warnings.push(
       `${merged === 1 ? 'One door is' : `${merged} doors are`} drawn as one solid, so a 50 mm frame was assumed at each side and overhead.`,
     );
+}
+
+/** A door seen along its wall: distances along and across from its middle, its lowest and highest point, half its width. */
+interface Seen {
+  along(x: number, y: number): number;
+  across(x: number, y: number): number;
+  low: number;
+  high: number;
+  half: number;
+}
+
+/**
+ * The parts of a door that stay when it opens: posts between its frame's sides, and the panels beside the leaf. A panel
+ * counts as fixed only behind a post, when it is much thinner than the leaf or has no handle while the other one does.
+ * Without a post, two panels are the leaves of a double door.
+ */
+function fixedParts(m: SpatialModel, parts: readonly number[][], d: Seen): Set<number[]> {
+  const tall = d.high - d.low;
+  // Low down, where no handle or panic bar makes a leaf look deeper than it is.
+  const cut = d.low + Math.min(0.5, tall / 4);
+  const seen = parts.map((part) => {
+    let low = Infinity;
+    let high = -Infinity;
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    let v0 = Infinity;
+    let v1 = -Infinity;
+    const runs: [number, number][] = [];
+    for (const t of part) {
+      const p = triangle(m, t);
+      low = Math.min(low, p[2], p[5], p[8]);
+      high = Math.max(high, p[2], p[5], p[8]);
+      const q = between(p, cut - 0.02, cut + 0.02);
+      const us: number[] = [];
+      for (let k = 0; k < q.length; k += 3) {
+        us.push(d.along(q[k], q[k + 1]));
+        const v = d.across(q[k], q[k + 1]);
+        v0 = Math.min(v0, v);
+        v1 = Math.max(v1, v);
+      }
+      if (us.length) runs.push([Math.min(...us), Math.max(...us)]);
+    }
+    // Where the part is at this height, joined: one run for a post or a leaf, two or more for a frame.
+    const joined: [number, number][] = [];
+    for (const [f, g] of runs.sort((p, q) => p[0] - q[0])) {
+      const end = joined[joined.length - 1];
+      if (end && f < end[1] + 0.005) end[1] = Math.max(end[1], g);
+      else joined.push([f, g]);
+    }
+    if (joined.length) [u0, u1] = [joined[0][0], joined[joined.length - 1][1]];
+    const [c0, c1] = part.reduce(
+      ([f, g], t) => {
+        const p = triangle(m, t);
+        const us = [0, 3, 6].map((k) => d.along(p[k], p[k + 1]));
+        return [Math.min(f, ...us), Math.max(g, ...us)];
+      },
+      [Infinity, -Infinity],
+    );
+    return {
+      part,
+      runs: joined,
+      u0,
+      u1,
+      middle: (c0 + c1) / 2,
+      depth: Math.max(0, v1 - v0),
+      full: low < d.low + 0.1 && high > d.high - Math.max(0.15, tall * 0.1),
+      handle: high - low < 0.6 && low > d.low + 0.4 && high < d.high - 0.3,
+    };
+  });
+  const out = new Set<number[]>();
+  const slim = ([f, g]: [number, number]) => g - f < 0.2;
+  const post = ([f, g]: [number, number]) => f > -d.half + 0.15 && g < d.half - 0.15;
+  const posts: [number, number][] = [];
+  const panels = seen.filter((p) => p.runs.length && p.u1 - p.u0 >= 0.2 && !p.runs.every(slim));
+  const leaf = Math.max(0, ...panels.map((p) => p.depth));
+  const sides = seen.filter(
+    (p) => p.full && p.runs.some(slim) && (p.u0 < -d.half + 0.1 || p.u1 > d.half - 0.1),
+  );
+  const found: ((typeof seen)[number] & { between: [number, number][] })[] = [];
+  const frame = Math.max(0, ...sides.map((p) => p.depth));
+  for (const p of seen) {
+    if (!p.full || !p.runs.length || !p.runs.every(slim)) continue;
+    // A frame drawn in one piece, with its posts. Leaves can't be two slim strips at both ends.
+    const whole = p.u0 < -d.half + 0.1 && p.u1 > d.half - 0.1;
+    // A bar along the bottom, all the way across, belongs to leaves such as those of a gate.
+    if (whole && barred(m, p.part, d)) continue;
+    // A stile of a leaf is as deep as the leaf; a post is as deep as the frame.
+    if (!whole && !(p.depth > leaf * 1.3 && p.depth > frame * 0.8)) continue;
+    const between = p.runs.filter(post);
+    if (between.length) found.push({ ...p, between });
+  }
+  for (const p of found) {
+    // Two strips side by side, equally deep, are where two leaves with frames of their own meet.
+    const beside = found.filter(
+      (q) =>
+        q !== p &&
+        q.between.some(([f, g]) => p.between.some(([h, i]) => f < i + 0.03 && g > h - 0.03)),
+    );
+    if (beside.length === 1 && beside[0].depth > p.depth * 0.75) continue;
+    posts.push(...p.between);
+    out.add(p.part);
+  }
+  if (!posts.length || !panels.length) return out;
+  const bay = (u: number) => posts.filter(([f, g]) => (f + g) / 2 < u).length;
+  const handled = new Set(seen.filter((p) => p.handle).map((p) => bay(p.middle)));
+  const bays = new Map<number, number>();
+  for (const p of panels) {
+    const k = bay((p.u0 + p.u1) / 2);
+    bays.set(k, Math.max(bays.get(k) ?? 0, p.depth));
+  }
+  for (const p of panels) {
+    const k = bay((p.u0 + p.u1) / 2);
+    if (out.has(p.part) || p.u1 - p.u0 > d.half * 1.9) continue;
+    if (handled.size ? !handled.has(k) : bays.get(k)! < leaf * 0.7) out.add(p.part);
+  }
+  return out;
+}
+
+/** Whether a part of a door runs along its bottom from side to side. */
+function barred(m: SpatialModel, part: readonly number[], d: Seen): boolean {
+  const n = 40;
+  const on = new Uint8Array(n);
+  const cell = (u: number) => ((u + d.half) / (2 * d.half)) * n;
+  for (const t of part) {
+    const q = between(triangle(m, t), d.low, d.low + 0.03);
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    for (let k = 0; k < q.length; k += 3) {
+      const u = cell(d.along(q[k], q[k + 1]));
+      u0 = Math.min(u0, u);
+      u1 = Math.max(u1, u);
+    }
+    if (u0 <= u1) on.fill(1, Math.max(0, Math.round(u0)), Math.min(n, Math.round(u1)));
+  }
+  return on.reduce((sum, v) => sum + v, 0) > n * 0.85;
 }
 
 /** The level whose floor is at or just under a height. */
@@ -707,6 +844,8 @@ export interface Load {
   cuts?: readonly Cut[];
   /** Space around the building that the search may use. */
   around: number;
+  /** Pass over steps and drops in the floor, to find out whether they are all that stands in the way. */
+  flat?: boolean;
 }
 
 /** The floor of a level as obstacles. `shafts` are the lifts and openings that can be stood on. */
@@ -727,7 +866,10 @@ export function fieldOf(
     b.source.kind === 'model'
       ? modelEdges(b, b.source, level, load, frame)
       : scanEdges(b.source, b.levels[level].z, load);
-  for (const gap of gaps(b, level, frame, shafts)) edges.polygon(gap, NO_FLOOR, b.levels[level].z);
+  const { holes, drops, steps } = floorOf(b, level, frame, shafts, load.step);
+  for (const hole of holes) edges.polygon(hole, NO_FLOOR, b.levels[level].z);
+  if (!load.flat) for (const drop of drops) edges.polygon(drop, STEP, b.levels[level].z);
+  if (!load.flat) for (const [x0, y0, x1, y1, z] of steps) edges.add(x0, y0, x1, y1, STEP, z);
   return new Field(edges, frame);
 }
 
@@ -861,66 +1003,224 @@ function scanEdges(s: SpatialScan, z: number, load: Load): EdgeList {
 const FLOOR_CELL = 0.1;
 /** Gaps in the floor up to twice this wide are bridged: thresholds, joints, and the shadows in a scan. */
 const BRIDGE = 0.35;
+/** A floor this much lower is no longer part of a level. */
+const LOWER = 0.2;
+/** The deepest drop that is told from a hole. */
+const STEEP = 1.5;
+/** How far down the ground outside is looked for. */
+const DEEP = 3;
 
-/** Where there is no floor to stand on, as rectangles. */
-function gaps(b: Building, level: number, frame: Frame, shafts: readonly Shaft[]): number[][] {
+/** What lies in the ground, so its top is no floor to roll over. */
+const BURIED = /^Ifc(Footing|Pile|DeepFoundation|CaissonFoundation|Reinforc|Tendon|Earthworks)/i;
+/** What hangs from a slab or stands in a wall. */
+const NOT_FLOOR = /^Ifc(Window|Door|Beam|Flow|Pipe|Duct|Cable|Distribution|Light)/i;
+
+/** The height of the floor in every cell, as far as the file says: NaN where it doesn't. */
+function heights(
+  b: Building,
+  level: number,
+  frame: Frame,
+  cols: number,
+  rows: number,
+  step: number,
+): Float32Array {
   const { source, levels } = b;
-  // Nothing to fall into under the lowest level of a model.
-  if (source.kind === 'model' && level === 0) return [];
-  const z = levels[level].z;
+  const { z, storey } = levels[level];
   const s = FLOOR_CELL;
-  const cols = Math.ceil((frame.x1 - frame.x0) / s);
-  const rows = Math.ceil((frame.y1 - frame.y0) / s);
-  const floor = new Uint8Array(cols * rows);
-  const paint = (q: readonly number[]) => fill(q, frame, s, cols, rows, floor);
-  if (source.kind === 'model') {
-    source.elements.forEach((e, i) => {
-      if (b.roles[i] === ROLE.ignored || b.roles[i] === ROLE.furniture) return;
-      for (let t = e.firstTriangle; t < e.firstTriangle + e.triangleCount; t++) {
-        const p = triangle(source, t);
-        const h = Math.max(p[2], p[5], p[8]) - z;
-        if (h < -0.2 || Math.min(p[2], p[5], p[8]) - z > 0.05 || h > 0.3) continue;
-        if (upward(p)) paint([p[0], p[1], p[3], p[4], p[6], p[7]]);
-      }
-    });
-    if (b.bare.has(level))
-      for (const r of source.spaces)
-        if (r.storey === levels[level].storey)
-          for (let i = 0; i < r.footprint.length; i += 6)
-            paint([...r.footprint.subarray(i, i + 6)]);
-  } else {
+  const top = new Float32Array(cols * rows).fill(NaN);
+  const put = (k: number, h: number) => {
+    if (!(top[k] >= h)) top[k] = h;
+  };
+  if (source.kind === 'scan') {
     const p = source.positions;
     for (let i = 0; i < p.length; i += 3) {
       const h = p[i + 2] - z;
       if (h < -0.1 || h > 0.08) continue;
-      floor[Math.floor((p[i] - frame.x0) / s) + cols * Math.floor((p[i + 1] - frame.y0) / s)] = 1;
+      // The level is the mean of a rough surface, so what lies this close to it is flat.
+      put(
+        Math.floor((p[i] - frame.x0) / s) + cols * Math.floor((p[i + 1] - frame.y0) / s),
+        h < -Math.max(step, 0.03) ? h : 0,
+      );
     }
+    return top;
   }
-  for (const f of shafts) if (f.levels.includes(level)) paint(corners(grown(f.rect, 0.35)));
-  if (levels[level].ground) {
+  const cells: number[] = [];
+  source.elements.forEach((e, i) => {
+    const part = b.roles[i];
+    if (part === ROLE.furniture || part === ROLE.lift || (part === ROLE.ignored && !e.terrain))
+      return;
+    if (BURIED.test(e.ifcClass)) return;
+    const thin = NOT_FLOOR.test(e.ifcClass) || e.predefinedType === 'CEILING';
+    for (let t = e.firstTriangle; t < e.firstTriangle + e.triangleCount; t++) {
+      const p = triangle(source, t);
+      const low = Math.min(p[2], p[5], p[8]) - z;
+      const high = Math.max(p[2], p[5], p[8]) - z;
+      if (high < (thin ? -0.02 : -DEEP) || low > 0.3 || !upward(p)) continue;
+      cells.length = 0;
+      fill([p[0], p[1], p[3], p[4], p[6], p[7]], frame, s, cols, rows, (k) => cells.push(k));
+      // The plane of the triangle, for sloping floors.
+      const d = (p[4] - p[7]) * (p[0] - p[6]) + (p[6] - p[3]) * (p[1] - p[7]);
+      for (const k of cells) {
+        let h = high;
+        if (high - low > 0.001) {
+          const x = frame.x0 + ((k % cols) + 0.5) * s;
+          const y = frame.y0 + (Math.floor(k / cols) + 0.5) * s;
+          const u = ((p[4] - p[7]) * (x - p[6]) + (p[6] - p[3]) * (y - p[7])) / d;
+          const v = ((p[7] - p[1]) * (x - p[6]) + (p[0] - p[6]) * (y - p[7])) / d;
+          h = u * p[2] + v * p[5] + (1 - u - v) * p[8] - z;
+        }
+        // Something higher is an obstacle of its own. What it stands on is the floor.
+        if (h <= 0.3) put(k, h > step ? 0 : h);
+      }
+    }
+  });
+  if (b.bare.has(level))
+    for (const r of source.spaces)
+      if (r.storey === storey)
+        for (let i = 0; i < r.footprint.length; i += 6)
+          fill([...r.footprint.subarray(i, i + 6)], frame, s, cols, rows, (k) => put(k, 0));
+  return top;
+}
+
+/** Gives every cell marked in `open` the height of the nearest cell that has one, or 0 when there is none. */
+function spread(top: Float32Array, open: (k: number) => boolean, cols: number, rows: number) {
+  let front: number[] = [];
+  for (let k = 0; k < top.length; k++) if (top[k] === top[k]) front.push(k);
+  const wait = new Uint8Array(top.length);
+  for (let k = 0; k < top.length; k++) if (top[k] !== top[k] && open(k)) wait[k] = 1;
+  while (front.length) {
+    const next: number[] = [];
+    for (const k of front) {
+      const x = k % cols;
+      for (const n of [
+        x ? k - 1 : -1,
+        x < cols - 1 ? k + 1 : -1,
+        k - cols,
+        k < cols * (rows - 1) ? k + cols : -1,
+      ])
+        if (n >= 0 && wait[n]) {
+          wait[n] = 0;
+          top[n] = top[k];
+          next.push(n);
+        }
+    }
+    front = next;
+  }
+  for (let k = 0; k < top.length; k++) if (wait[k]) top[k] = 0;
+}
+
+/** The highest value within `r` of every cell, or with `sign` -1 the lowest. */
+function most(top: Float32Array, cols: number, rows: number, r: number, sign: 1 | -1) {
+  const n = Math.floor(r / FLOOR_CELL + 1e-9);
+  const reach = Array.from({ length: 2 * n + 1 }, (_, i) =>
+    Math.floor(Math.sqrt((r / FLOOR_CELL) ** 2 - (i - n) ** 2) + 1e-9),
+  );
+  const out = new Float32Array(top.length);
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < cols; x++) {
+      let best = -Infinity;
+      for (let j = Math.max(-n, -y); j <= Math.min(n, rows - 1 - y); j++) {
+        const w = reach[j + n];
+        const to = Math.min(cols - 1, x + w) + (y + j) * cols;
+        for (let k = Math.max(0, x - w) + (y + j) * cols; k <= to; k++)
+          if (sign * top[k] > best) best = sign * top[k];
+      }
+      out[x + y * cols] = sign * best;
+    }
+  return out;
+}
+
+/**
+ * Where a load can't roll, as rectangles: `holes` without any floor, and `drops` to a floor that lies too low to be part
+ * of this level. And `steps` down of more than `step` between two parts of the floor, as lines x0, y0, x1, y1 with the
+ * height of the lower side.
+ */
+function floorOf(
+  b: Building,
+  level: number,
+  frame: Frame,
+  shafts: readonly Shaft[],
+  step: number,
+): { holes: number[][]; drops: number[][]; steps: number[][] } {
+  const { source, levels } = b;
+  const s = FLOOR_CELL;
+  const cols = Math.ceil((frame.x1 - frame.x0) / s);
+  const rows = Math.ceil((frame.y1 - frame.y0) / s);
+  const top = heights(b, level, frame, cols, rows, step);
+  for (const f of shafts)
+    if (f.levels.includes(level))
+      fill(corners(grown(f.rect, 0.35)), frame, s, cols, rows, (k) => (top[k] = 0));
+  // Where the file shows no floor, one is taken to be there on the lowest level and on the ground outside. It is as
+  // high as the nearest part that is shown, so a drop outside a door counts.
+  if (source.kind === 'model' && level === 0) spread(top, () => true, cols, rows);
+  else if (levels[level].ground) {
     const out = exterior(b, level, frame);
-    for (let i = 0; i < floor.length; i++)
-      if (
-        !floor[i] &&
-        out.has(frame.x0 + ((i % cols) + 0.5) * s, frame.y0 + (Math.floor(i / cols) + 0.5) * s)
-      )
-        floor[i] = 1;
+    spread(
+      top,
+      (i) =>
+        out.has(frame.x0 + ((i % cols) + 0.5) * s, frame.y0 + (Math.floor(i / cols) + 0.5) * s),
+      cols,
+      rows,
+    );
   }
+  const dropped = top.map((h) => (h < -LOWER && h > -STEEP ? 1 : 0));
+  for (let k = 0; k < top.length; k++) if (!(top[k] >= -LOWER)) top[k] = -Infinity;
   // Bridge small gaps, then let the load stand up to 100 mm over an edge.
-  const near = distanceTo(floor, cols, rows, s);
-  const wide = floor.map((_, i) => (near[i] > BRIDGE ? 1 : 0));
-  const back = distanceTo(wide, cols, rows, s);
-  const hole = wide.map((_, i) => (back[i] <= BRIDGE - 0.1 && !floor[i] ? 1 : 0));
-  return rectangles(hole, cols, rows).map(([x, y, w, h]) => [
-    frame.x0 + x * s,
-    frame.y0 + y * s,
-    frame.x0 + (x + w) * s,
-    frame.y0 + y * s,
-    frame.x0 + (x + w) * s,
-    frame.y0 + (y + h) * s,
-    frame.x0 + x * s,
-    frame.y0 + (y + h) * s,
-  ]);
+  const wide = most(top, cols, rows, BRIDGE, 1);
+  const flat = most(wide, cols, rows, BRIDGE - 0.1, -1);
+  const hole = new Uint8Array(cols * rows);
+  for (let k = 0; k < hole.length; k++) {
+    flat[k] = Math.max(flat[k], top[k]);
+    if (flat[k] === -Infinity) hole[k] = 1;
+  }
+  const outlines = (on: (_: number, k: number) => number) =>
+    rectangles(hole.map(on), cols, rows).map(([x, y, w, h]) => [
+      frame.x0 + x * s,
+      frame.y0 + y * s,
+      frame.x0 + (x + w) * s,
+      frame.y0 + y * s,
+      frame.x0 + (x + w) * s,
+      frame.y0 + (y + h) * s,
+      frame.x0 + x * s,
+      frame.y0 + (y + h) * s,
+    ]);
+  const holes = outlines((h, k) => (h && !dropped[k] ? 1 : 0));
+  const drops = outlines((h, k) => (h && dropped[k] ? 1 : 0));
+  const steps: number[][] = [];
+  const drop = (k: number, n: number) => {
+    if (hole[k] || hole[n]) return 0;
+    return Math.abs(flat[k] - flat[n]) > step + 0.002 ? Math.min(flat[k], flat[n]) : 0;
+  };
+  // Lines run along x between rows and along y between columns, joined while the lower side stays level.
+  const trace = (
+    lines: number,
+    along: number,
+    pair: (l: number, a: number) => [number, number],
+  ) => {
+    const out: [number, number, number, number][] = [];
+    for (let l = 1; l < lines; l++) {
+      let from = -1;
+      let at = 0;
+      for (let a = 0; a <= along; a++) {
+        const h = a < along ? drop(...pair(l, a)) : 0;
+        if (from >= 0 && Math.abs(h - at) > 1e-4) {
+          out.push([l, from, a, at]);
+          from = -1;
+        }
+        if (h && from < 0) {
+          from = a;
+          at = h;
+        }
+      }
+    }
+    return out;
+  };
+  const { z } = levels[level];
+  for (const [y, a, e, h] of trace(rows, cols, (l, x) => [x + (l - 1) * cols, x + l * cols]))
+    steps.push([frame.x0 + a * s, frame.y0 + y * s, frame.x0 + e * s, frame.y0 + y * s, z + h]);
+  for (const [x, a, e, h] of trace(cols, rows, (l, y) => [l - 1 + y * cols, l + y * cols]))
+    steps.push([frame.x0 + x * s, frame.y0 + a * s, frame.x0 + x * s, frame.y0 + e * s, z + h]);
+  return { holes, drops, steps };
 }
 
 const grown = (r: Rect, by: number): Rect => ({ ...r, a: r.a + by, b: r.b + by });
@@ -945,14 +1245,14 @@ function rectangles(on: Uint8Array, cols: number, rows: number): number[][] {
   return out;
 }
 
-/** Marks cells whose centre lies in a convex polygon. */
+/** Calls `mark` for cells whose centre lies in a convex polygon. */
 function fill(
   q: readonly number[],
   f: Frame,
   s: number,
   cols: number,
   rows: number,
-  out: Uint8Array,
+  mark: (cell: number) => void,
 ) {
   const n = q.length / 2;
   let y0 = Infinity;
@@ -979,7 +1279,7 @@ function fill(
       hi = Math.max(hi, x);
     }
     const c1 = Math.min(cols - 1, Math.floor((hi - f.x0) / s - 0.5));
-    for (let c = Math.max(0, Math.ceil((lo - f.x0) / s - 0.5)); c <= c1; c++) out[c + r * cols] = 1;
+    for (let c = Math.max(0, Math.ceil((lo - f.x0) / s - 0.5)); c <= c1; c++) mark(c + r * cols);
   }
 }
 
@@ -1019,7 +1319,7 @@ function exterior(b: Building, level: number, within?: Frame): Area {
           s,
           field.cols,
           field.rows,
-          inner,
+          (k) => (inner[k] = 1),
         );
   const reached = flood(field, 0.6, (k) => !inner[k]);
   const near = distanceTo(reached, field.cols, field.rows, s);
