@@ -98,6 +98,8 @@ export interface SpatialModel {
   elements: SpatialElement[];
   storeys: Storey[];
   spaces: Space[];
+  /** How the file was read when it doesn't say its unit and which way is up. The visitor may have to correct it. */
+  read?: { unit: Unit; up: Up };
   /** Plain sentences for the visitor, for example that some elements had no geometry. */
   warnings: string[];
 }
@@ -118,6 +120,8 @@ export interface SpatialScan {
   sourceCount: number;
   /** Grid size used for thinning, in metres. */
   spacing: number;
+  /** As for a model. */
+  read?: { unit: Unit; up: Up };
   warnings: string[];
 }
 
@@ -138,7 +142,16 @@ export interface OpenOptions {
   signal?: AbortSignal;
   /** Grid size for thinning a scan, in metres. Default 0.02. */
   spacing?: number;
+  /** For OBJ, STL and PLY, which don't say either: the unit, guessed when it is left out, and the axis that points up. */
+  unit?: Unit;
+  up?: Up;
 }
+
+/** The units a file without one can be in, and their length in metres. */
+export const UNITS = { m: 1, cm: 0.01, mm: 0.001, in: 0.0254, ft: 0.3048 } as const;
+export type Unit = keyof typeof UNITS;
+/** Which way is up in the file. */
+export type Up = 'z' | 'y';
 
 /** Every buffer of a model or a scan, for a postMessage transfer list. */
 export const transferables = (s: Spatial): ArrayBuffer[] => {

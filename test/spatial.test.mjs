@@ -118,6 +118,34 @@ test('OBJ groups become elements, and a model kilometres wide is in millimetres'
   near(m.bounds.max[0], 9);
 });
 
+test('a file without a unit is read as its size suggests, or as the visitor says', () => {
+  const box = (x, y, z) => bytes(`v 0 0 0\nv ${x} ${y} 0\nv 0 0 ${z}\nf 1 2 3`);
+  const size = (m) => m.bounds.max.map((v, k) => Math.round((v - m.bounds.min[k]) * 1000) / 1000);
+  for (const [file, unit, want] of [
+    [box(1000, 800, 330), 'cm', [10, 8, 3.3]],
+    [box(10000, 8000, 3300), 'mm', [10, 8, 3.3]],
+    [box(10, 8, 3.3), 'm', [10, 8, 3.3]],
+    // A long bridge is not a small room.
+    [box(1200, 30, 60), 'm', [1200, 30, 60]],
+  ]) {
+    const m = readObj(file, 'a.obj');
+    assert.deepEqual(m.read, { unit, up: 'z' });
+    assert.deepEqual(size(m), want);
+    assert.match(m.warnings[0], /doesn’t say its unit/);
+  }
+  const inches = readObj(box(400, 100, 300), 'a.obj', { unit: 'in', up: 'y' });
+  assert.deepEqual(size(inches), [10.16, 7.62, 2.54]);
+  const ply = (faces) =>
+    bytes(
+      `ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n${faces ? 'element face 1\nproperty list uchar int vertex_indices\n' : ''}end_header\n0 0 0\n100 0 0\n0 250 300\n${faces ? '3 0 1 2\n' : ''}`,
+    );
+  for (const faces of [true, false]) {
+    const s = readPly(ply(faces), 'a.ply', 0.02, undefined, { unit: 'cm', up: 'y' });
+    assert.deepEqual(size(s), [1, 3, 2.5]);
+    assert.deepEqual(s.read, { unit: 'cm', up: 'y' });
+  }
+});
+
 test('STL text is read', () => {
   const m = readStl(
     bytes('solid\nfacet\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 0 2\nendloop\n'),

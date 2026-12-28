@@ -43,6 +43,18 @@ export class EdgeList {
   }
 }
 
+/** A grid with more cells than this takes more memory than a browser gives. */
+const MOST = 20_000_000;
+/** The coarsest grid that still tells a corridor from a wall. */
+const COARSE = 0.25;
+
+/** The cell size for an area: `best`, or larger when the area is so large that the grid would not fit in memory. */
+export function cellFor(f: Frame, best: number): number {
+  const size = Math.sqrt(((f.x1 - f.x0) * (f.y1 - f.y0)) / MOST);
+  if (size > COARSE) throw new RangeError('too large');
+  return Math.max(best, size);
+}
+
 const BUCKET = 0.4;
 
 export interface Frame {
@@ -75,7 +87,7 @@ export class Field {
   private readonly stamp: Int32Array;
   private tick = 0;
 
-  constructor(list: EdgeList, frame: Frame, cell = 0.05) {
+  constructor(list: EdgeList, frame: Frame, cell = cellFor(frame, 0.05)) {
     this.frame = frame;
     this.count = list.owner.length;
     this.xy = Float64Array.from(list.xy);

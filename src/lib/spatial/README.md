@@ -12,6 +12,9 @@ Everything runs in the visitor's browser: a file is read by a worker on the same
 | `files.ts`      | `zip()`, `csv()`, `bcf()`, `download()`                                                       |
 | `three.ts`      | the classes of three.js that go into the bundle; add one here when a tool needs it            |
 
+OBJ, STL and PLY don't state a unit or which way is up. The reader guesses, says so in `warnings`, and puts what it chose
+in `read`. Pass `unit` ('m', 'cm', 'mm', 'in', 'ft') and `up` ('z', 'y') to `openSpatial` once the visitor corrects it.
+
 A page that starts a worker carries `<meta name="s3-worker" content="spatial">` in its head slot. `scripts/csp.mjs` then
 adds `worker-src 'self'` and the `s3-worker` Trusted Types policy to that page, and to no other. WebAssembly runs in
 workers only. A worker is served with its own policy (`/_astro/worker/*` in `public/_headers`): scripts and

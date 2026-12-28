@@ -29,9 +29,28 @@ import { ACCEPT } from '@/lib/spatial/types';
             </label>
           </div>
           <p class="caption">
-            IFC, LAS, LAZ, PLY, OBJ, STL or GLB. You can also drop a file on the drawing. It stays
-            on your computer.
+            IFC, LAS, LAZ, PLY, OBJ, STL or GLB. You can also drop a file on the page. It stays on
+            your computer.
           </p>
+          <div class="controls__pair" data-unit-box hidden>
+            <label class="field">
+              <span>Unit of the file</span>
+              <select data-unit>
+                <option value="m">Metres</option>
+                <option value="cm">Centimetres</option>
+                <option value="mm">Millimetres</option>
+                <option value="in">Inches</option>
+                <option value="ft">Feet</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Up in the file</span>
+              <select data-up>
+                <option value="z">Z</option>
+                <option value="y">Y</option>
+              </select>
+            </label>
+          </div>
           <div class="controls__example">
             <label class="field">
               <span>Or try an example</span>
@@ -210,6 +229,9 @@ import { ACCEPT } from '@/lib/spatial/types';
           </div>
           <div class="sheet__plan" data-plan>
             <canvas data-canvas></canvas>
+            <p class="sheet__keys" aria-hidden="true">
+              Arrow keys move the plan. Enter chooses what is under the cross.
+            </p>
             <p class="sheet__drop" data-drop hidden>
               Drop the file to open it
             </p>
@@ -398,6 +420,9 @@ import { ACCEPT } from '@/lib/spatial/types';
     gap: var(--space-2);
     align-items: end;
   }
+  .controls__pair[hidden] {
+    display: none;
+  }
   .tool__grid :global(.field) {
     display: grid;
     gap: var(--space-1);
@@ -546,6 +571,38 @@ import { ACCEPT } from '@/lib/spatial/types';
     height: 100%;
     touch-action: pan-x pan-y;
     cursor: crosshair;
+  }
+  /* A cross in the middle, and what the keys do, for as long as the keyboard is on the drawing. */
+  .sheet__keys {
+    display: none;
+    position: absolute;
+    inset: var(--space-2) var(--space-2) auto;
+    width: fit-content;
+    max-width: calc(100% - 2 * var(--space-2));
+    padding: 0.2em 0.5em;
+    background: var(--c-surface);
+    border: var(--hairline);
+    font-size: var(--step--1);
+    color: var(--c-fg-2);
+    pointer-events: none;
+  }
+  .sheet__plan:focus-visible .sheet__keys {
+    display: block;
+  }
+  .sheet__plan:focus-visible::before,
+  .sheet__plan:focus-visible::after {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    inset: 50% auto auto 50%;
+    width: 1.5rem;
+    height: 2px;
+    translate: -50% -50%;
+    background: var(--c-signal);
+    pointer-events: none;
+  }
+  .sheet__plan:focus-visible::after {
+    rotate: 90deg;
   }
   .sheet__drop {
     position: absolute;

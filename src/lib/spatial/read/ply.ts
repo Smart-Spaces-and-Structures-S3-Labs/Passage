@@ -1,7 +1,13 @@
 /** Reads PLY, text or binary. With faces it is a mesh, without them a scan. */
-import { SpatialError, type Progress, type SpatialModel, type SpatialScan } from '../types.ts';
+import {
+  SpatialError,
+  UNITS,
+  type Progress,
+  type SpatialModel,
+  type SpatialScan,
+} from '../types.ts';
 import { ModelBuilder } from './build.ts';
-import { meshElement, meshUnit } from './mesh.ts';
+import { meshElement, noted, readAs, toMetres, type Said } from './mesh.ts';
 import { Thinner } from './thin.ts';
 
 const SIZE: Record<string, number> = {
@@ -26,6 +32,7 @@ export function readPly(
   name: string,
   spacing: number,
   onProgress: (p: Progress) => void = () => {},
+  said: Said = {},
 ): SpatialModel | SpatialScan {
   const bad = () => new SpatialError('This file could not be read as PLY.');
   const head = new TextDecoder('latin1').decode(bytes.subarray(0, 65536));
@@ -54,6 +61,9 @@ export function readPly(
   const next = reader(bytes, end.index + end[0].length, format, bad);
   const thin = new Thinner(spacing);
   const points: number[] = [];
+  // A scan is thinned while it is read, so its unit can't be guessed from its size first.
+  const read = { unit: said.unit ?? 'm', up: said.up ?? 'z' } as const;
+  const scale = UNITS[read.unit];
   const tris: number[] = [];
   const at = (g: Group, ...names: string[]) =>
     g.properties.findIndex((p) => names.includes(p.name));
@@ -90,9 +100,9 @@ export function readPly(
         if (isMesh) points.push(row[x], row[y], row[z]);
         else
           thin.add(
-            row[x],
-            row[y],
-            row[z],
+            row[x] * scale,
+            (read.up === 'y' ? -row[z] : row[y]) * scale,
+            (read.up === 'y' ? row[y] : row[z]) * scale,
             r < 0 ? -1 : row[r] * unit,
             row[gr] * unit,
             row[b] * unit,
@@ -104,23 +114,14 @@ export function readPly(
   }
   if (!isMesh) {
     if (!thin.read) throw new SpatialError('This scan has no points in it.');
-    return thin.finish(name, 'ply');
+    const scan = thin.finish(name, 'ply');
+    return { ...scan, read, warnings: [...scan.warnings, readAs(read, scan.bounds)] };
   }
-  const { scale, warnings } = meshUnit(points);
+  const as = toMetres(points, said);
   const builder = new ModelBuilder();
-  builder.add(
-    0,
-    points.map((v) => v * scale),
-    tris,
-    [200, 200, 196, 255],
-  );
-  return builder.finish({
-    name,
-    format: 'ply',
-    schema: '',
-    elements: [meshElement(0, name, 0, tris.length / 3)],
-    warnings,
-  });
+  builder.add(0, points, tris, [200, 200, 196, 255]);
+  const elements = [meshElement(0, name, 0, tris.length / 3)];
+  return noted(builder.finish({ name, format: 'ply', schema: '', elements }), as);
 }
 
 /** Reads one value after another. */

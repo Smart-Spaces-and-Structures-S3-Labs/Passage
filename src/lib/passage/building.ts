@@ -3,7 +3,16 @@
  * between the floor and the top of the load.
  */
 import type { Spatial, SpatialElement, SpatialModel, SpatialScan, Vec3 } from '../spatial/types.ts';
-import { distanceTo, EdgeList, Field, NO_FLOOR, SCANNED, STEP, type Frame } from './field.ts';
+import {
+  cellFor,
+  distanceTo,
+  EdgeList,
+  Field,
+  NO_FLOOR,
+  SCANNED,
+  STEP,
+  type Frame,
+} from './field.ts';
 import { between, corners, rectangle, type Rect } from './plan.ts';
 
 export interface Level {
@@ -100,6 +109,39 @@ const upward = (p: readonly number[]) => {
   return l > 0 && Math.abs(nz) / l > 0.97 ? Math.abs(nz) / 2 : 0;
 };
 
+/** Plan area of the part of a triangle that lies in a frame. */
+function areaWithin(p: readonly number[], f: Frame): number {
+  let q = [
+    [p[0], p[1]],
+    [p[3], p[4]],
+    [p[6], p[7]],
+  ];
+  for (const [axis, side, at] of [
+    [0, 1, f.x0],
+    [0, -1, f.x1],
+    [1, 1, f.y0],
+    [1, -1, f.y1],
+  ]) {
+    const inside = (v: number[]) => (v[axis] - at) * side;
+    q = q.flatMap((v, i) => {
+      const w = q[(i + 1) % q.length];
+      const [a, b] = [inside(v), inside(w)];
+      const kept = a >= 0 ? [v] : [];
+      if (a >= 0 !== b >= 0) {
+        const u = a / (a - b);
+        kept.push([v[0] + (w[0] - v[0]) * u, v[1] + (w[1] - v[1]) * u]);
+      }
+      return kept;
+    });
+  }
+  let sum = 0;
+  q.forEach(([x, y], i) => {
+    const [nx, ny] = q[(i + 1) % q.length];
+    sum += x * ny - nx * y;
+  });
+  return Math.abs(sum) / 2;
+}
+
 export function prepare(source: Spatial): Building {
   return source.kind === 'model' ? fromModel(source) : fromScan(source);
 }
@@ -129,15 +171,21 @@ function fromModel(m: SpatialModel): Building {
         extent.y0 = Math.min(extent.y0, p[c + 1]);
         extent.y1 = Math.max(extent.y1, p[c + 1]);
       }
-      if (!FLOORS.test(e.ifcClass)) continue;
-      const area = upward(p);
+    }
+  });
+  if (extent.x0 > extent.x1) Object.assign(extent, { x0: 0, y0: 0, x1: 1, y1: 1 });
+  // Paving round the building is often larger than its floors, so only what lies between the walls counts.
+  m.elements.forEach((e, i) => {
+    if (roles[i] === ROLE.ignored || !FLOORS.test(e.ifcClass)) return;
+    for (let t = e.firstTriangle; t < e.firstTriangle + e.triangleCount; t++) {
+      const p = triangle(m, t);
+      const area = upward(p) && areaWithin(p, extent);
       if (area) {
         const k = Math.round(((p[2] + p[5] + p[8]) / 3) * 100);
         flat.set(k, (flat.get(k) ?? 0) + area);
       }
     }
   });
-  if (extent.x0 > extent.x1) Object.assign(extent, { x0: 0, y0: 0, x1: 1, y1: 1 });
 
   const levels = levelsOf(m, flat, roles);
   if (!m.storeys.length)
@@ -1026,7 +1074,7 @@ function heights(
 ): Float32Array {
   const { source, levels } = b;
   const { z, storey } = levels[level];
-  const s = FLOOR_CELL;
+  const s = cellFor(frame, FLOOR_CELL);
   const top = new Float32Array(cols * rows).fill(NaN);
   const put = (k: number, h: number) => {
     if (!(top[k] >= h)) top[k] = h;
@@ -1110,10 +1158,10 @@ function spread(top: Float32Array, open: (k: number) => boolean, cols: number, r
 }
 
 /** The highest value within `r` of every cell, or with `sign` -1 the lowest. */
-function most(top: Float32Array, cols: number, rows: number, r: number, sign: 1 | -1) {
-  const n = Math.floor(r / FLOOR_CELL + 1e-9);
+function most(top: Float32Array, cols: number, rows: number, s: number, r: number, sign: 1 | -1) {
+  const n = Math.floor(r / s + 1e-9);
   const reach = Array.from({ length: 2 * n + 1 }, (_, i) =>
-    Math.floor(Math.sqrt((r / FLOOR_CELL) ** 2 - (i - n) ** 2) + 1e-9),
+    Math.floor(Math.sqrt((r / s) ** 2 - (i - n) ** 2) + 1e-9),
   );
   const out = new Float32Array(top.length);
   for (let y = 0; y < rows; y++)
@@ -1143,7 +1191,7 @@ function floorOf(
   step: number,
 ): { holes: number[][]; drops: number[][]; steps: number[][] } {
   const { source, levels } = b;
-  const s = FLOOR_CELL;
+  const s = cellFor(frame, FLOOR_CELL);
   const cols = Math.ceil((frame.x1 - frame.x0) / s);
   const rows = Math.ceil((frame.y1 - frame.y0) / s);
   const top = heights(b, level, frame, cols, rows, step);
@@ -1166,8 +1214,8 @@ function floorOf(
   const dropped = top.map((h) => (h < -LOWER && h > -STEEP ? 1 : 0));
   for (let k = 0; k < top.length; k++) if (!(top[k] >= -LOWER)) top[k] = -Infinity;
   // Bridge small gaps, then let the load stand up to 100 mm over an edge.
-  const wide = most(top, cols, rows, BRIDGE, 1);
-  const flat = most(wide, cols, rows, BRIDGE - 0.1, -1);
+  const wide = most(top, cols, rows, s, BRIDGE, 1);
+  const flat = most(wide, cols, rows, s, BRIDGE - 0.1, -1);
   const hole = new Uint8Array(cols * rows);
   for (let k = 0; k < hole.length; k++) {
     flat[k] = Math.max(flat[k], top[k]);
@@ -1290,7 +1338,6 @@ export interface Area {
 /** The open ground around a building, with its doors shut. */
 function exterior(b: Building, level: number, within?: Frame): Area {
   const m = b.source as SpatialModel;
-  const s = FLOOR_CELL;
   const pad = 2;
   const f = within ?? {
     x0: b.extent.x0 - pad,
@@ -1298,6 +1345,7 @@ function exterior(b: Building, level: number, within?: Frame): Area {
     x1: b.extent.x1 + pad,
     y1: b.extent.y1 + pad,
   };
+  const s = cellFor(f, FLOOR_CELL);
   const z = b.levels[level].z;
   const shut = new EdgeList();
   m.elements.forEach((e, i) => {

@@ -47,7 +47,8 @@ export interface PlanView {
   pan(dx: number, dy: number): void;
   /** A PNG of the drawing on white, for the report. */
   picture(width: number, height: number): string;
-  onPick: ((x: number, y: number) => void) | null;
+  /** `keys` is true when the place was chosen by keyboard. */
+  onPick: ((x: number, y: number, keys: boolean) => void) | null;
 }
 
 interface Look {
@@ -81,7 +82,10 @@ export function createPlan(host: HTMLElement, canvas: HTMLCanvasElement): PlanVi
   // Set here and not in the page, because the keys only work with this code.
   host.tabIndex = 0;
   host.setAttribute('role', 'group');
-  host.setAttribute('aria-label', 'Plan of the level. Arrow keys move it, plus and minus zoom.');
+  host.setAttribute(
+    'aria-label',
+    'Plan of the level. Arrow keys move it under the cross in the middle, plus and minus zoom, Enter chooses what is under the cross.',
+  );
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', 'Plan drawing');
   let scene: PlanScene = {
@@ -407,6 +411,7 @@ export function createPlan(host: HTMLElement, canvas: HTMLCanvasElement): PlanVi
       view.onPick?.(
         cx + (e.offsetX - host.clientWidth / 2) / scale,
         cy + (host.clientHeight / 2 - e.offsetY) / scale,
+        false,
       );
   });
   for (const t of ['pointercancel', 'lostpointercapture'] as const)
@@ -422,7 +427,9 @@ export function createPlan(host: HTMLElement, canvas: HTMLCanvasElement): PlanVi
     { passive: false },
   );
   host.addEventListener('keydown', (e) => {
-    const step = 40;
+    // The buttons and fields around the drawing have keys of their own.
+    if (e.target !== host) return;
+    const step = e.shiftKey ? 8 : 40;
     const act: Record<string, () => void> = {
       ArrowLeft: () => pan(step, 0),
       ArrowRight: () => pan(-step, 0),
@@ -431,6 +438,7 @@ export function createPlan(host: HTMLElement, canvas: HTMLCanvasElement): PlanVi
       '+': () => zoom(1.3),
       '=': () => zoom(1.3),
       '-': () => zoom(1 / 1.3),
+      Enter: () => view.onPick?.(cx, cy, true),
     };
     if (e.ctrlKey || e.metaKey || e.altKey || !act[e.key]) return;
     e.preventDefault();

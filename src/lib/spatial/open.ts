@@ -7,7 +7,7 @@ import { startWorker } from './worker-url.ts';
 export { ACCEPT } from './types.ts';
 
 export function openSpatial(file: File, options: OpenOptions = {}): Promise<Spatial> {
-  const { onProgress, signal, spacing = 0.02 } = options;
+  const { onProgress, signal, spacing = 0.02, unit, up } = options;
   return new Promise((resolve, reject) => {
     const worker = startWorker(workerUrl);
     const end = () => {
@@ -32,6 +32,6 @@ export function openSpatial(file: File, options: OpenOptions = {}): Promise<Spat
       end();
       reject(new SpatialError('The reader could not start. Reload the page and try again.'));
     });
-    worker.postMessage({ file, spacing } satisfies ReadRequest);
+    worker.postMessage({ file, spacing, unit, up } satisfies ReadRequest);
   });
 }

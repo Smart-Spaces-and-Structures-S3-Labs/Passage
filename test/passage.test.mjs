@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { IfcAPI, LogLevel } from 'web-ifc';
 import { examples, presets } from '../src/data/passage.ts';
 import { prepare } from '../src/lib/passage/building.ts';
-import { EdgeList, Field, reachOf } from '../src/lib/passage/field.ts';
+import { cellFor, EdgeList, Field, reachOf } from '../src/lib/passage/field.ts';
 import { leastToOpen } from '../src/lib/passage/opening.ts';
 import { corners, inside, rectangle } from '../src/lib/passage/plan.ts';
 import { reach } from '../src/lib/passage/rooms.ts';
@@ -453,6 +453,22 @@ test('a floor that lies lower than the trolley can roll over stops the load', ()
     const able = move(0.7, { step: 0.2 }).verdict;
     assert.equal(able, front > -0.2 ? 'fits' : 'blocked', `${front}`);
   }
+});
+
+test('large paving below a room doesn’t set the height of the level', () => {
+  for (const outside of [-0.04, -0.15]) {
+    const r = house({ outside })(0.7, { step: 0.2 });
+    assert.equal(r.verdict, 'fits', `${outside}`);
+    assert.equal(house({ outside })(0.7).verdict, 'blocked');
+    assert.equal(house({ outside })(0.7).failed, 'no-way');
+  }
+});
+
+test('a large area gets a coarser grid, and one that is far too large is refused', () => {
+  const square = (n) => ({ x0: 0, y0: 0, x1: n, y1: n });
+  assert.equal(cellFor(square(100), 0.05), 0.05);
+  assert.ok(cellFor(square(600), 0.05) > 0.1);
+  assert.throws(() => cellFor(square(1500), 0.05), /too large/);
 });
 
 test('stairs or a drop outside the only door stop the load', () => {

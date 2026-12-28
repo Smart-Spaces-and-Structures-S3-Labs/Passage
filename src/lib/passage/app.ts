@@ -2,7 +2,15 @@
 import { examples, limits, presets, type Example } from '@/data/passage';
 import { bcf, csv, download, type BcfTopic } from '../spatial/files.ts';
 import { openSpatial } from '../spatial/open.ts';
-import { SpatialError, type Spatial, type SpatialElement, type Vec3 } from '../spatial/types.ts';
+import {
+  SpatialError,
+  type OpenOptions,
+  type Spatial,
+  type SpatialElement,
+  type Unit,
+  type Up,
+  type Vec3,
+} from '../spatial/types.ts';
 import type { Building, Shaft } from './building.ts';
 import { Client, Stopped } from './client.ts';
 import type { OpenUp } from './opening.ts';
@@ -27,6 +35,11 @@ type Three3D = Awaited<ReturnType<(typeof import('./view3d.ts'))['show3d']>>;
 
 const MOVABLE =
   /^Ifc(Flow(Moving|Treatment|Storage|Terminal|Controller)|EnergyConversion|Chiller|Boiler|Tank|UnitaryEquipment|AirToAir|Fan|Pump|Compressor|CoolingTower|Condenser|Evaporat|HeatExchanger|Medical|Electric|Transformer|Engine|MotorConnection|Solar|SwitchingDevice|Furni|SystemFurni|Distribution(Element|FlowElement)|BuildingElementProxy|ElementAssembly|Burner|Cooled|TubeBundle|SpaceHeater|Audio|Communications)/i;
+
+/** What the search says about an area that needs more memory than there is (field.ts). */
+const isTooLarge = (e: unknown) => e instanceof Error && e.message === 'too large';
+const TOO_LARGE =
+  'The area is too large to search, over a kilometre across. Check the unit of the file, or export one building.';
 
 const OTHER = /^Ifc(Furni|SystemFurni|BuildingElementProxy)/i;
 
@@ -56,6 +69,13 @@ export function start(root: HTMLElement) {
   let rooms: { levels: Reach[]; rooms: RoomReach[]; ask: Ask } | null = null;
   let view: Three3D | null = null;
   let reading: AbortController | null = null;
+  /** Counts what was opened, so that only the last one says how it went. */
+  let turn = 0;
+  /** The visitor's file that the unit boxes are about, and the one behind the building that is open. */
+  let file: File | null = null;
+  let source: File | null = null;
+  const unitBox = $<HTMLSelectElement>('unit');
+  const upBox = $<HTMLSelectElement>('up');
   const sections = new Map<number, Section>();
 
   /** Enough of a building for the words in tell.ts. */
@@ -76,7 +96,19 @@ export function start(root: HTMLElement) {
 
   /* ---- Opening a building ---- */
 
-  async function open(load: () => Promise<Spatial>, name: string) {
+  /** Files of these kinds don't say their unit, so the visitor can set it. */
+  const unitless = (f: File | null) => (f && /\.(obj|stl|ply)$/i.test(f.name) ? f : null);
+  const askUnit = (about: File | null) => {
+    file = about;
+    $('unit-box').hidden = !file;
+    if (file && file === source && spatial?.read) {
+      unitBox.value = spatial.read.unit;
+      upBox.value = spatial.read.up;
+    }
+  };
+
+  async function open(load: () => Promise<Spatial>, name: string, from: File | null = null) {
+    const mine = ++turn;
     client.stop();
     reading?.abort();
     clear();
@@ -85,6 +117,7 @@ export function start(root: HTMLElement) {
     try {
       const next = await load();
       const about = await client.call('open', next);
+      if (mine !== turn) return false;
       spatial = next;
       summary = about;
       sections.clear();
@@ -112,6 +145,8 @@ export function start(root: HTMLElement) {
       $('warnings').replaceChildren(...notes.map((n) => make('li', n)));
       $('warnings').hidden = !notes.length;
       credit('');
+      source = unitless(from);
+      askUnit(source);
       plan.set({
         extent: about.extent,
         elements: elements(),
@@ -122,22 +157,34 @@ export function start(root: HTMLElement) {
       working(false);
       return true;
     } catch (e) {
+      // Another one is being opened by now.
+      if (mine !== turn) return false;
       working(false);
-      if (e instanceof Stopped || (e instanceof DOMException && e.name === 'AbortError'))
+      const still = summary ? ` ${$('file').textContent!.trim()} is still open.` : '';
+      if (e instanceof Stopped || (e instanceof DOMException && e.name === 'AbortError')) {
+        askUnit(source);
+        say({ title: 'Stopped', text: still.trim() || 'Open a file or an example to begin.' });
         return false;
+      }
+      // Another unit may help this file, so the boxes are about it now. If not, they go back to the open one.
+      askUnit(unitless(from) ?? source);
       say({
         title: 'This file couldn’t be opened',
-        text:
+        text: `${
           e instanceof SpatialError
             ? e.message
-            : 'Something went wrong while reading it. Try another file.',
+            : isTooLarge(e)
+              ? TOO_LARGE
+              : 'Something went wrong while reading it. Try another file.'
+        }${still}`,
       });
       return false;
     }
   }
 
-  const read = (file: File, signal: AbortSignal) =>
+  const read = (file: File, signal: AbortSignal, said: Pick<OpenOptions, 'unit' | 'up'> = {}) =>
     openSpatial(file, {
+      ...said,
       signal,
       onProgress: (p) =>
         say({
@@ -146,11 +193,12 @@ export function start(root: HTMLElement) {
         }),
     });
 
-  const openFile = (file: File) =>
-    void open(() => {
+  const openFile = (next: File, said?: { unit: Unit; up: Up }) => {
+    const load = () => {
       reading = new AbortController();
-      return read(file, reading.signal);
-    }, file.name).then((ok) => {
+      return read(next, reading.signal, said);
+    };
+    void open(load, next.name, next).then((ok) => {
       if (ok)
         say({
           title: 'The building is open',
@@ -160,6 +208,10 @@ export function start(root: HTMLElement) {
               : 'Choose what moves, or point at it on the plan. Then find the way out.',
         });
     });
+  };
+  const again = () => {
+    if (file) openFile(file, { unit: unitBox.value as Unit, up: upBox.value as Up });
+  };
 
   async function openSample() {
     const ok = await open(() => client.call('sample', null), 'the sample building');
@@ -529,12 +581,21 @@ export function start(root: HTMLElement) {
     clear();
     ask = next;
     working(true);
-    say({
-      title: 'Trying every turn…',
-      text: 'This takes a few seconds, longer in a large building.',
-    });
+    // Once another search or another building has begun, this one has nothing more to say.
+    const mine = turn;
+    const over = () => mine !== turn || ask !== next;
+    const from = Date.now();
+    const patience = () => {
+      const spent = Math.round((Date.now() - from) / 1000);
+      return `This mostly takes a few seconds, and up to a minute in a large building.${spent >= 10 ? ` ${spent} seconds so far.` : ''}`;
+    };
+    say({ title: 'Trying every turn…', text: patience() });
+    const clock = setInterval(() => {
+      if (ask === next && !result) $('verdict-text').textContent = patience();
+    }, 10_000);
     try {
       const r = await client.call('solve', next);
+      if (over()) return;
       result = r;
       showResult();
       const first = r.tight[0];
@@ -542,20 +603,28 @@ export function start(root: HTMLElement) {
       if (r.verdict !== 'fits' && spatial?.kind === 'model' && !r.failed?.match(/start|end|exit/)) {
         $('open-box').hidden = false;
         $('openings').replaceChildren(make('p', 'Looking for the least to open…', 'caption'));
-        opened = await client.call('open_up', { ask: next, result: r });
+        const least = await client.call('open_up', { ask: next, result: r });
+        if (over()) return;
+        opened = least;
         showOpenings();
       }
     } catch (e) {
+      if (over()) return;
       if (!(e instanceof Stopped)) {
         say({
           title: 'The search stopped',
-          text: 'Something went wrong. Change the size a little and try again.',
+          text: isTooLarge(e)
+            ? TOO_LARGE
+            : 'Something went wrong. Change the size a little and try again.',
         });
-        console.error(e);
+        if (!isTooLarge(e)) console.error(e);
       } else if (!result) say({ title: 'Stopped', text: '' });
       else if ($('open-box') && !opened) $('open-box').hidden = true;
+    } finally {
+      clearInterval(clock);
+      // A changed input clears `ask` without starting anything new.
+      if (mine === turn && (!ask || ask === next)) working(false);
     }
-    working(false);
   }
 
   /* ---- Showing ---- */
@@ -1079,6 +1148,8 @@ export function start(root: HTMLElement) {
     if (file) openFile(file);
     input.value = '';
   });
+  unitBox.addEventListener('change', again);
+  upBox.addEventListener('change', again);
   $('example-open').addEventListener('click', () => {
     const e = examples.find((q) => q.id === $<HTMLSelectElement>('example').value);
     void (e ? openExample(e) : openSample());
@@ -1094,7 +1165,7 @@ export function start(root: HTMLElement) {
     );
   });
 
-  plan.onPick = (x, y) => {
+  plan.onPick = (x, y, keys) => {
     if (!summary) return;
     let hit = -1;
     const s = sections.get(level);
@@ -1118,6 +1189,8 @@ export function start(root: HTMLElement) {
       ? e.name || kindOf(e.ifcClass)
       : `${roomAt(x, y) || 'A place on the plan'} (${x.toFixed(1)}, ${y.toFixed(1)} m)`;
     $('pick-move').hidden = !e;
+    // Without a pointer, go on where the choice is made.
+    if (keys) $('pick-from').focus();
   };
   const roomAt = (x: number, y: number) => {
     if (spatial?.kind !== 'model') return '';
@@ -1136,7 +1209,9 @@ export function start(root: HTMLElement) {
     spots[end] = { level, x: picked.x, y: picked.y };
     fillPlaces();
     (end === 'from' ? fromBox : toBox).value = 'spot';
+    const back = $('pick').contains(document.activeElement);
     $('pick').hidden = true;
+    if (back) $('plan').focus();
     drawPlan();
   };
   $('pick-from').addEventListener('click', () => mark('from'));
@@ -1151,19 +1226,22 @@ export function start(root: HTMLElement) {
     }
     equipment.value = value;
     $('pick').hidden = true;
+    $('plan').focus({ preventScroll: true });
     void chooseEquipment();
   });
 
   const drop = $('drop');
-  root.addEventListener('dragover', (e) => {
+  // Anywhere on the page: a file dropped beside the tool would make the browser leave it.
+  document.addEventListener('dragover', (e) => {
     if (!e.dataTransfer?.types.includes('Files')) return;
     e.preventDefault();
     drop.hidden = false;
   });
-  root.addEventListener('dragleave', (e) => {
-    if (!root.contains(e.relatedTarget as Node | null)) drop.hidden = true;
+  document.addEventListener('dragleave', (e) => {
+    if (!e.relatedTarget) drop.hidden = true;
   });
-  root.addEventListener('drop', (e) => {
+  document.addEventListener('drop', (e) => {
+    if (!e.dataTransfer?.types.includes('Files')) return;
     e.preventDefault();
     drop.hidden = true;
     const file = e.dataTransfer?.files[0];
