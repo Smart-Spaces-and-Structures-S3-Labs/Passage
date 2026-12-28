@@ -148,6 +148,9 @@ export const examples: readonly Example[] = [
   },
 ];
 
+/** Under the size of something in the model. It is on the page from the start, so that nothing moves once the sample is open. */
+export const sizeFromModel = 'Size taken from the model. Add the crate, if there is one.';
+
 /** What the first version leaves out. Shown on the page and printed on every report. */
 export const limits: readonly { title: string; text: string }[] = [
   {
