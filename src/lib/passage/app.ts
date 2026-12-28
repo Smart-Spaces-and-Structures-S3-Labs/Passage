@@ -71,6 +71,8 @@ export function start(root: HTMLElement) {
   let reading: AbortController | null = null;
   /** Counts what was opened, so that only the last one says how it went. */
   let turn = 0;
+  /** Whether the width of the way to every room is being worked out. */
+  let reaching = false;
   /** The visitor's file that the unit boxes are about, and the one behind the building that is open. */
   let file: File | null = null;
   let source: File | null = null;
@@ -565,11 +567,16 @@ export function start(root: HTMLElement) {
 
   /** The controls no longer match what is on show. */
   function stale() {
-    if (!result && !rooms) return;
+    if (!ask && !rooms && !reaching) return;
+    // An answer that is still being worked out would be about the old values.
+    const early = !result && !rooms;
     clear();
+    if (early || client.busy) client.stop();
     say({
       title: 'Ready when you are',
-      text: 'You changed something, so the last answer is gone.',
+      text: early
+        ? 'You changed something, so the search was stopped.'
+        : 'You changed something, so the last answer is gone.',
     });
   }
 
@@ -877,6 +884,7 @@ export function start(root: HTMLElement) {
     if (!next || !summary) return;
     const button = $<HTMLButtonElement>('reach');
     button.disabled = true;
+    reaching = true;
     try {
       rooms = { ...(await client.call('reach', next)), ask: next };
       const { clearance } = next.rules;
@@ -909,6 +917,7 @@ export function start(root: HTMLElement) {
     } catch (e) {
       if (!(e instanceof Stopped)) console.error(e);
     }
+    reaching = false;
     button.disabled = false;
   }
 
