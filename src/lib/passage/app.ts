@@ -37,7 +37,9 @@ const MOVABLE =
   /^Ifc(Flow(Moving|Treatment|Storage|Terminal|Controller)|EnergyConversion|Chiller|Boiler|Tank|UnitaryEquipment|AirToAir|Fan|Pump|Compressor|CoolingTower|Condenser|Evaporat|HeatExchanger|Medical|Electric|Transformer|Engine|MotorConnection|Solar|SwitchingDevice|Furni|SystemFurni|Distribution(Element|FlowElement)|BuildingElementProxy|ElementAssembly|Burner|Cooled|TubeBundle|SpaceHeater|Audio|Communications)/i;
 
 /** What the search says about an area that needs more memory than there is (field.ts). */
-const TOO_LARGE = 'too large';
+const isTooLarge = (e: unknown) => e instanceof Error && e.message === 'too large';
+const TOO_LARGE =
+  'The area is too large to search, over a kilometre across. Check the unit of the file, or export one building.';
 
 const OTHER = /^Ifc(Furni|SystemFurni|BuildingElementProxy)/i;
 
@@ -166,14 +168,13 @@ export function start(root: HTMLElement) {
       }
       // Another unit may help this file, so the boxes are about it now. If not, they go back to the open one.
       askUnit(unitless(from) ?? source);
-      const large = e instanceof Error && e.message === TOO_LARGE;
       say({
         title: 'This file couldn’t be opened',
         text: `${
           e instanceof SpatialError
             ? e.message
-            : large
-              ? 'The area is too large to search, over a kilometre across. Check the unit of the file, or export one building.'
+            : isTooLarge(e)
+              ? TOO_LARGE
               : 'Something went wrong while reading it. Try another file.'
         }${still}`,
       });
@@ -605,9 +606,11 @@ export function start(root: HTMLElement) {
       if (!(e instanceof Stopped)) {
         say({
           title: 'The search stopped',
-          text: 'Something went wrong. Change the size a little and try again.',
+          text: isTooLarge(e)
+            ? TOO_LARGE
+            : 'Something went wrong. Change the size a little and try again.',
         });
-        console.error(e);
+        if (!isTooLarge(e)) console.error(e);
       } else if (!result) say({ title: 'Stopped', text: '' });
       else if ($('open-box') && !opened) $('open-box').hidden = true;
     }
