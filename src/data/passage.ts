@@ -35,7 +35,7 @@ export const presets: readonly Preset[] = [
     height: 2400,
     from: 'GE SIGNA Voyager, wrapped for transport',
     source:
-      'https://latam.gehealthcare.com/content/dam/gehc/global/support/site-planning/documents/SIGNA-Voyager-Preinstallation-Manual-PIM-5680008-1EN-14-ds-en.pdf',
+      'https://www.gehealthcare.com/content/dam/gehc/global/support/site-planning/documents/SIGNA-Voyager-Preinstallation-Manual-PIM-5680008-1EN-14-ds-en.pdf',
   },
   {
     id: 'rack',
@@ -147,6 +147,9 @@ export const examples: readonly Example[] = [
       'We thinned 585 million points to 5 million, about one every 20 mm, and left out colours.',
   },
 ];
+
+/** Under the size of something in the model. It is on the page from the start, so that nothing moves once the sample is open. */
+export const sizeFromModel = 'Size taken from the model. Add the crate, if there is one.';
 
 /** What the first version leaves out. Shown on the page and printed on every report. */
 export const limits: readonly { title: string; text: string }[] = [

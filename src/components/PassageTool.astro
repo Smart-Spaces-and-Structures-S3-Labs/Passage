@@ -1,6 +1,6 @@
 ---
 /** Passage: the controls on the left, the plan and the answer on the right. Logic: src/lib/passage/app.ts. */
-import { examples, presets } from '@/data/passage';
+import { sizeFromModel, examples, presets } from '@/data/passage';
 import { ACCEPT } from '@/lib/spatial/types';
 ---
 
@@ -105,7 +105,9 @@ import { ACCEPT } from '@/lib/spatial/types';
               </label>
             ))}
           </div>
-          <p class="caption" data-size-note hidden></p>
+          <p class="caption" data-size-note>
+            {sizeFromModel}
+          </p>
           <label class="field">
             <span>From</span>
             <select data-from></select>
@@ -213,7 +215,10 @@ import { ACCEPT } from '@/lib/spatial/types';
           <div class="sheet__bar no-print">
             <label class="field field--inline">
               <span>Level</span>
-              <select data-level></select>
+              {/* The sample's level, so that this row doesn't wrap and move once the sample is open. */}
+              <select data-level>
+                <option>Ground floor</option>
+              </select>
             </label>
             <div class="sheet__zoom" role="group" aria-label="Move the plan">
               <button type="button" class="btn btn--icon" data-zoom="in" aria-label="Zoom in">
