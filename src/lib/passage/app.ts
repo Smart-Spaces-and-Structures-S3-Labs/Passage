@@ -581,6 +581,9 @@ export function start(root: HTMLElement) {
     clear();
     ask = next;
     working(true);
+    // Once another search or another building has begun, this one has nothing more to say.
+    const mine = turn;
+    const over = () => mine !== turn || ask !== next;
     const from = Date.now();
     const patience = () => {
       const spent = Math.round((Date.now() - from) / 1000);
@@ -592,6 +595,7 @@ export function start(root: HTMLElement) {
     }, 10_000);
     try {
       const r = await client.call('solve', next);
+      if (over()) return;
       result = r;
       showResult();
       const first = r.tight[0];
@@ -599,10 +603,13 @@ export function start(root: HTMLElement) {
       if (r.verdict !== 'fits' && spatial?.kind === 'model' && !r.failed?.match(/start|end|exit/)) {
         $('open-box').hidden = false;
         $('openings').replaceChildren(make('p', 'Looking for the least to open…', 'caption'));
-        opened = await client.call('open_up', { ask: next, result: r });
+        const least = await client.call('open_up', { ask: next, result: r });
+        if (over()) return;
+        opened = least;
         showOpenings();
       }
     } catch (e) {
+      if (over()) return;
       if (!(e instanceof Stopped)) {
         say({
           title: 'The search stopped',
@@ -613,9 +620,11 @@ export function start(root: HTMLElement) {
         if (!isTooLarge(e)) console.error(e);
       } else if (!result) say({ title: 'Stopped', text: '' });
       else if ($('open-box') && !opened) $('open-box').hidden = true;
+    } finally {
+      clearInterval(clock);
+      // A changed input clears `ask` without starting anything new.
+      if (mine === turn && (!ask || ask === next)) working(false);
     }
-    clearInterval(clock);
-    working(false);
   }
 
   /* ---- Showing ---- */
