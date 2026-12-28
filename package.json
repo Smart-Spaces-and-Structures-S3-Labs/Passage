@@ -21,7 +21,7 @@
   "dependencies": {
     "astro": "^7.4.14",
     "laz-perf": "^0.0.7",
-    "three": "^0.187.0",
+    "three": "^0.188.0",
     "web-ifc": "^0.0.81"
   },
   "devDependencies": {
