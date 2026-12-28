@@ -1,5 +1,5 @@
 /** Runs the tool on /passage/: reads the controls, asks the worker, and shows what comes back. */
-import { examples, limits, presets, type Example } from '@/data/passage';
+import { examples, limits, presets, sizeFromModel, type Example } from '@/data/passage';
 import { bcf, csv, download, type BcfTopic } from '../spatial/files.ts';
 import { openSpatial } from '../spatial/open.ts';
 import {
@@ -479,7 +479,7 @@ export function start(root: HTMLElement) {
       note.textContent = `Size of the ${p.from}. Change it to match yours.`;
     } else if (kind === 'element') {
       fromBox.value = 'here';
-      note.textContent = 'Size taken from the model. Add the crate, if there is one.';
+      note.textContent = sizeFromModel;
       const item = await client.call('item', Number(id)).catch(() => null);
       if (item) put(item.length * 1000, item.width * 1000, item.height * 1000);
     }
