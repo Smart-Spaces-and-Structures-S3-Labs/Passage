@@ -54,9 +54,26 @@ export class Client {
 
   call<K extends CallName>(call: K, ask: Calls[K]['ask']): Promise<Calls[K]['answer']> {
     if (call === 'open') {
-      this.source = ask as Spatial;
-      this.correction = null;
-    } else if (call === 'correct') this.correction = ask as Calls['correct']['ask'];
+      // The building on the page stays the one to search until the next one is ready.
+      const answer = this.send(call, ask);
+      const mine = this.worker;
+      return answer.then(
+        (v) => {
+          this.source = ask as Spatial;
+          this.correction = null;
+          return v;
+        },
+        (e) => {
+          // Its worker may hold half of the new building.
+          if (this.worker === mine) {
+            mine?.terminate();
+            this.worker = null;
+          }
+          throw e;
+        },
+      );
+    }
+    if (call === 'correct') this.correction = ask as Calls['correct']['ask'];
     else if (!this.worker && this.source) {
       // The last search was stopped, and its worker with it.
       const quiet = () => {};

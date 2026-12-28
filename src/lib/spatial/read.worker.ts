@@ -1,16 +1,22 @@
 /** Reads a file off the page's own thread. It gets one file, sends one model or scan back, and is then closed. */
 import wasmIfc from 'web-ifc/web-ifc.wasm?url';
 import wasmLaz from 'laz-perf/lib/worker/laz-perf.wasm?url';
-import { SpatialError, transferables, type Progress, type Spatial } from './types.ts';
+import {
+  SpatialError,
+  transferables,
+  type OpenOptions,
+  type Progress,
+  type Spatial,
+} from './types.ts';
 
-export type ReadRequest = { file: File; spacing: number };
+export type ReadRequest = { file: File; spacing: number } & Pick<OpenOptions, 'unit' | 'up'>;
 export type ReadReply = { progress: Progress } | { done: Spatial } | { error: string };
 
 const post = (r: ReadReply, transfer: Transferable[] = []) =>
   (self as unknown as Worker).postMessage(r, transfer);
 const onProgress = (progress: Progress) => post({ progress });
 
-async function read({ file, spacing }: ReadRequest): Promise<Spatial> {
+async function read({ file, spacing, ...said }: ReadRequest): Promise<Spatial> {
   onProgress({ stage: 'Opening the file', ratio: null });
   const kind = /\.(\w+)$/.exec(file.name)?.[1]?.toLowerCase() ?? '';
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -35,11 +41,11 @@ async function read({ file, spacing }: ReadRequest): Promise<Spatial> {
       return readLas(bytes, file.name, spacing, laz, onProgress);
     }
     case 'ply':
-      return (await import('./read/ply.ts')).readPly(bytes, file.name, spacing, onProgress);
+      return (await import('./read/ply.ts')).readPly(bytes, file.name, spacing, onProgress, said);
     case 'obj':
-      return (await import('./read/mesh.ts')).readObj(bytes, file.name);
+      return (await import('./read/mesh.ts')).readObj(bytes, file.name, said);
     case 'stl':
-      return (await import('./read/mesh.ts')).readStl(bytes, file.name);
+      return (await import('./read/mesh.ts')).readStl(bytes, file.name, said);
     case 'glb':
       return (await import('./read/mesh.ts')).readGlb(bytes, file.name);
     default:

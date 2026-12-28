@@ -3,7 +3,16 @@
  * between the floor and the top of the load.
  */
 import type { Spatial, SpatialElement, SpatialModel, SpatialScan, Vec3 } from '../spatial/types.ts';
-import { distanceTo, EdgeList, Field, NO_FLOOR, SCANNED, STEP, type Frame } from './field.ts';
+import {
+  cellFor,
+  distanceTo,
+  EdgeList,
+  Field,
+  NO_FLOOR,
+  SCANNED,
+  STEP,
+  type Frame,
+} from './field.ts';
 import { between, corners, rectangle, type Rect } from './plan.ts';
 
 export interface Level {
@@ -1026,7 +1035,7 @@ function heights(
 ): Float32Array {
   const { source, levels } = b;
   const { z, storey } = levels[level];
-  const s = FLOOR_CELL;
+  const s = cellFor(frame, FLOOR_CELL);
   const top = new Float32Array(cols * rows).fill(NaN);
   const put = (k: number, h: number) => {
     if (!(top[k] >= h)) top[k] = h;
@@ -1110,10 +1119,10 @@ function spread(top: Float32Array, open: (k: number) => boolean, cols: number, r
 }
 
 /** The highest value within `r` of every cell, or with `sign` -1 the lowest. */
-function most(top: Float32Array, cols: number, rows: number, r: number, sign: 1 | -1) {
-  const n = Math.floor(r / FLOOR_CELL + 1e-9);
+function most(top: Float32Array, cols: number, rows: number, s: number, r: number, sign: 1 | -1) {
+  const n = Math.floor(r / s + 1e-9);
   const reach = Array.from({ length: 2 * n + 1 }, (_, i) =>
-    Math.floor(Math.sqrt((r / FLOOR_CELL) ** 2 - (i - n) ** 2) + 1e-9),
+    Math.floor(Math.sqrt((r / s) ** 2 - (i - n) ** 2) + 1e-9),
   );
   const out = new Float32Array(top.length);
   for (let y = 0; y < rows; y++)
@@ -1143,7 +1152,7 @@ function floorOf(
   step: number,
 ): { holes: number[][]; drops: number[][]; steps: number[][] } {
   const { source, levels } = b;
-  const s = FLOOR_CELL;
+  const s = cellFor(frame, FLOOR_CELL);
   const cols = Math.ceil((frame.x1 - frame.x0) / s);
   const rows = Math.ceil((frame.y1 - frame.y0) / s);
   const top = heights(b, level, frame, cols, rows, step);
@@ -1166,8 +1175,8 @@ function floorOf(
   const dropped = top.map((h) => (h < -LOWER && h > -STEEP ? 1 : 0));
   for (let k = 0; k < top.length; k++) if (!(top[k] >= -LOWER)) top[k] = -Infinity;
   // Bridge small gaps, then let the load stand up to 100 mm over an edge.
-  const wide = most(top, cols, rows, BRIDGE, 1);
-  const flat = most(wide, cols, rows, BRIDGE - 0.1, -1);
+  const wide = most(top, cols, rows, s, BRIDGE, 1);
+  const flat = most(wide, cols, rows, s, BRIDGE - 0.1, -1);
   const hole = new Uint8Array(cols * rows);
   for (let k = 0; k < hole.length; k++) {
     flat[k] = Math.max(flat[k], top[k]);
@@ -1290,7 +1299,6 @@ export interface Area {
 /** The open ground around a building, with its doors shut. */
 function exterior(b: Building, level: number, within?: Frame): Area {
   const m = b.source as SpatialModel;
-  const s = FLOOR_CELL;
   const pad = 2;
   const f = within ?? {
     x0: b.extent.x0 - pad,
@@ -1298,6 +1306,7 @@ function exterior(b: Building, level: number, within?: Frame): Area {
     x1: b.extent.x1 + pad,
     y1: b.extent.y1 + pad,
   };
+  const s = cellFor(f, FLOOR_CELL);
   const z = b.levels[level].z;
   const shut = new EdgeList();
   m.elements.forEach((e, i) => {
