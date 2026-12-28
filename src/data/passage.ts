@@ -35,7 +35,7 @@ export const presets: readonly Preset[] = [
     height: 2400,
     from: 'GE SIGNA Voyager, wrapped for transport',
     source:
-      'https://latam.gehealthcare.com/content/dam/gehc/global/support/site-planning/documents/SIGNA-Voyager-Preinstallation-Manual-PIM-5680008-1EN-14-ds-en.pdf',
+      'https://www.gehealthcare.com/content/dam/gehc/global/support/site-planning/documents/SIGNA-Voyager-Preinstallation-Manual-PIM-5680008-1EN-14-ds-en.pdf',
   },
   {
     id: 'rack',
