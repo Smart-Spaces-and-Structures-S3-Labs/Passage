@@ -160,7 +160,11 @@ export const limits: readonly { title: string; text: string }[] = [
   },
   {
     title: 'Stairs, steps and ramps',
-    text: 'Stairs, sloping floors and drops higher than the trolley rolls over count as closed, because moving a load over them needs people and a plan.',
+    text: 'Stairs, and drops higher than the trolley rolls over, count as closed, because moving a load over them needs people and a plan. So does a floor more than 200 mm lower. A gentle slope above that isn’t noticed, so check ramps yourself.',
+  },
+  {
+    title: 'Which door panels open',
+    text: 'It opens every leaf that it recognises. A fixed panel without a post beside it can look like a second leaf, so check doors that have one.',
   },
   {
     title: 'Building codes',

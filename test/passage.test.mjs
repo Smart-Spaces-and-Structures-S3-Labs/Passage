@@ -455,6 +455,15 @@ test('a floor that lies lower than the trolley can roll over stops the load', ()
   }
 });
 
+test('large paving below a room doesn’t set the height of the level', () => {
+  for (const outside of [-0.04, -0.15]) {
+    const r = house({ outside })(0.7, { step: 0.2 });
+    assert.equal(r.verdict, 'fits', `${outside}`);
+    assert.equal(house({ outside })(0.7).verdict, 'blocked');
+    assert.equal(house({ outside })(0.7).failed, 'no-way');
+  }
+});
+
 test('a large area gets a coarser grid, and one that is far too large is refused', () => {
   const square = (n) => ({ x0: 0, y0: 0, x1: n, y1: n });
   assert.equal(cellFor(square(100), 0.05), 0.05);

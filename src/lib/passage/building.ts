@@ -109,6 +109,39 @@ const upward = (p: readonly number[]) => {
   return l > 0 && Math.abs(nz) / l > 0.97 ? Math.abs(nz) / 2 : 0;
 };
 
+/** Plan area of the part of a triangle that lies in a frame. */
+function areaWithin(p: readonly number[], f: Frame): number {
+  let q = [
+    [p[0], p[1]],
+    [p[3], p[4]],
+    [p[6], p[7]],
+  ];
+  for (const [axis, side, at] of [
+    [0, 1, f.x0],
+    [0, -1, f.x1],
+    [1, 1, f.y0],
+    [1, -1, f.y1],
+  ]) {
+    const inside = (v: number[]) => (v[axis] - at) * side;
+    q = q.flatMap((v, i) => {
+      const w = q[(i + 1) % q.length];
+      const [a, b] = [inside(v), inside(w)];
+      const kept = a >= 0 ? [v] : [];
+      if (a >= 0 !== b >= 0) {
+        const u = a / (a - b);
+        kept.push([v[0] + (w[0] - v[0]) * u, v[1] + (w[1] - v[1]) * u]);
+      }
+      return kept;
+    });
+  }
+  let sum = 0;
+  q.forEach(([x, y], i) => {
+    const [nx, ny] = q[(i + 1) % q.length];
+    sum += x * ny - nx * y;
+  });
+  return Math.abs(sum) / 2;
+}
+
 export function prepare(source: Spatial): Building {
   return source.kind === 'model' ? fromModel(source) : fromScan(source);
 }
@@ -138,15 +171,21 @@ function fromModel(m: SpatialModel): Building {
         extent.y0 = Math.min(extent.y0, p[c + 1]);
         extent.y1 = Math.max(extent.y1, p[c + 1]);
       }
-      if (!FLOORS.test(e.ifcClass)) continue;
-      const area = upward(p);
+    }
+  });
+  if (extent.x0 > extent.x1) Object.assign(extent, { x0: 0, y0: 0, x1: 1, y1: 1 });
+  // Paving round the building is often larger than its floors, so only what lies between the walls counts.
+  m.elements.forEach((e, i) => {
+    if (roles[i] === ROLE.ignored || !FLOORS.test(e.ifcClass)) return;
+    for (let t = e.firstTriangle; t < e.firstTriangle + e.triangleCount; t++) {
+      const p = triangle(m, t);
+      const area = upward(p) && areaWithin(p, extent);
       if (area) {
         const k = Math.round(((p[2] + p[5] + p[8]) / 3) * 100);
         flat.set(k, (flat.get(k) ?? 0) + area);
       }
     }
   });
-  if (extent.x0 > extent.x1) Object.assign(extent, { x0: 0, y0: 0, x1: 1, y1: 1 });
 
   const levels = levelsOf(m, flat, roles);
   if (!m.storeys.length)
